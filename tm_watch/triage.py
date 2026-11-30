@@ -141,7 +141,7 @@ def apply_overrides(res: TriageResult, hit: dict[str, Any], prefilter_info: dict
 
     # Instruction-like third-party text never gets a clear: a person reviews it (prompt-injection guard).
     raw = hit.get("raw") or {}
-    if res.tier == "clear" and looks_like_injection(hit.get("mark_text"), hit.get("owner"),
+    if res.tier == "clear" and looks_like_injection(hit.get("mark_text"), hit.get("owner"), hit.get("url"),
                                                     hit.get("goods_services"), raw.get("snippet"), raw.get("title")):
         res.tier = "watch"
         res.overrides.append("suspicious_text")

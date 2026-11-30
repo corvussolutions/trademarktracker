@@ -41,8 +41,18 @@ def quoted(text: object, limit: int = 300) -> str:
     return '"' + clean(text, limit).replace('"', "'") + '"'
 
 
+def _detector_views(text: object) -> tuple[str, str]:
+    """The text as the model will read it, in two forms: invisible characters removed (catches
+    'ig<zero-width>nore') and replaced by spaces (matches what clean() hands the model). NFKC folds
+    full-width and other compatibility letters; markup becomes spaces; whitespace collapses."""
+    s = unicodedata.normalize("NFKC", str(text))
+    joined = _MARKUP.sub(" ", _CONTROL.sub("", s))
+    spaced = _MARKUP.sub(" ", _CONTROL.sub(" ", s))
+    return _WS.sub(" ", joined).strip(), _WS.sub(" ", spaced).strip()
+
+
 def looks_like_injection(*texts: object) -> bool:
-    return any(_INJECTION.search(str(t)) for t in texts if t)
+    return any(_INJECTION.search(v) for t in texts if t for v in _detector_views(t))
 
 
 def safe_url(url: object, limit: int = 300) -> str:
