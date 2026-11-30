@@ -18,14 +18,15 @@ Registered rights are seeded from the USPTO certificates in this folder (`988954
    then class scope. Published-for-opposition hits get `action_deadline = publication + 30 days`.
 4. **Web + social search** (phase 2): 53 Brave queries (budget `SEARCH_MAX_QUERIES` = 60), dedupe by
    canonical URL, drop our own sites, mark seeded known/noise parties.
-5. **Triage** (spec 7): each new hit or status change goes to Claude (`TRIAGE_MODEL`) for a structured
+5. **Triage** (spec 7): each new hit or status change (up to `TRIAGE_MAX_PER_RUN`, 200; live events before
+   baseline backlog, and the summary says how many are left) goes to Claude (`TRIAGE_MODEL`) for a structured
    `clear | watch | escalate` call. Deterministic overrides are applied afterwards: opposition floor,
    related-class cap, MUNINN in 009/035/042 always escalates, CORVUS podcast floor, and low confidence
    bumps a clear to watch.
 6. **Deliver** (spec 9): `tm_watch.runs` rows per component, a `muninn_observability_signals` row
    (`tm_watch_weekly`), an optional Context DB scope version, and an email only for new escalations.
 
-The first OK run for each source is the **baseline**: everything is recorded and triaged, nothing is
+The first OK run for each source (dry or live) is the **baseline**: everything is recorded and triaged, nothing is
 emailed. Later events on those hits (for example, a status change) do email.
 
 ## Deploy
@@ -38,7 +39,8 @@ emailed. Later events on those hits (for example, a status change) do email.
 3. Leave `DRY_RUN=true` and trigger the job by hand ("Trigger Run"). In the log, check the summary
    lines, the `peak RSS` line per USPTO file (size the instance from it), and the
    `DRY_RUN: would email` block.
-4. Set `DRY_RUN=false`. The next run becomes the live baseline.
+4. Set `DRY_RUN=false`. A dry run that finishes OK already counts as the baseline (its hits and processed
+   files are stored), so the next live run alerts on anything new. To redo the baseline, run with `BASELINE=true`.
 5. Optional: apply `sql/add_trademark_watch_scope.sql` to the Context DB so each run publishes
    `get_corvus_context(scope='trademark_watch')`.
 

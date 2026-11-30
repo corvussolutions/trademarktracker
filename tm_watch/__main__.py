@@ -18,6 +18,8 @@ from .config import Config
 
 def main(argv: list[str] | None = None) -> int:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    for noisy in ("httpx", "httpx2", "httpcore", "anthropic", "googleapiclient.discovery_cache"):
+        logging.getLogger(noisy).setLevel(logging.WARNING)   # one line per API call drowns the summary
     p = argparse.ArgumentParser(prog="tm_watch")
     sub = p.add_subparsers(dest="cmd", required=True)
     w = sub.add_parser("weekly")

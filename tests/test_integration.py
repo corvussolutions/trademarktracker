@@ -175,3 +175,22 @@ def test_dry_run_sends_nothing(env, monkeypatch):
     assert jobs.weekly(("uspto",)) == 0
     assert env["emails"] == []
     assert q("SELECT COUNT(*) n FROM muninn_observability_signals")[0]["n"] == 0
+
+
+def test_triage_cap_prefers_live_events_over_baseline_backlog(env, monkeypatch):
+    """With a cap smaller than the backlog, a live (non-baseline) event is triaged before baseline hits,
+    and the summary reports how many are still pending."""
+    from tm_watch import jobs
+    monkeypatch.setenv("TRIAGE_MAX_PER_RUN", "1")
+    assert jobs.weekly() == 0                       # baseline: 1 of 3 USPTO hits triaged
+    assert env["triage_calls"] == 1
+    assert "2 still pending" in q("SELECT summary FROM tm_watch.runs WHERE job = 'tm-triage'")[0]["summary"]
+
+    # A live status change on a not-yet-triaged hit jumps the queue.
+    untriaged = q("SELECT h.id, h.external_id FROM tm_watch.hits h WHERE NOT EXISTS "
+                  "(SELECT 1 FROM tm_watch.triage t WHERE t.hit_id = h.id) ORDER BY h.id DESC LIMIT 1")[0]
+    q("DELETE FROM tm_watch.source_files")
+    q("UPDATE tm_watch.hits SET status = 'old', status_date = '2026-01-01' WHERE id = %s", untriaged["id"])
+    assert jobs.weekly() == 0
+    latest = q("SELECT hit_id FROM tm_watch.triage ORDER BY created_at DESC, id DESC LIMIT 1")[0]
+    assert latest["hit_id"] == untriaged["id"]

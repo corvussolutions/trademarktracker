@@ -67,6 +67,8 @@ def run_registrations(conn, cfg: Config, watch: dict, today: date) -> ComponentR
                 errors.append(f"{m['display_name']}: {e}")
                 continue
             checked += 1
+            log.info("TSDR %s (Reg. %s): %s / %s / %s", m["display_name"], m["reg_no"],
+                     st.get("status_code") or "-", st.get("status_text") or "-", st.get("status_date") or "-")
             with conn.cursor() as cur:
                 cur.execute("SELECT * FROM tm_watch.registration_status WHERE mark_key = %s", (key,))
                 prev = cur.fetchone()
@@ -299,12 +301,15 @@ def weekly(components: tuple[str, ...] = ("registrations", "uspto", "web")) -> i
             triage_run = store.start_run(cur, "tm-triage", baseline=False, dry_run=cfg.dry_run)
         conn.commit()
         n_triaged, triage_errors = triage_pending(conn, cfg, watch, triage_run)
+        with conn.cursor() as cur:
+            backlog = store.count_pending_triage(cur, ["uspto", "web"])
         run_ids = [r.run_id for r in results if r.run_id] + [triage_run]
         with conn.cursor() as cur:
             tiers = store.tier_counts_for_run(cur, [triage_run])
             tstatus = "ok" if not triage_errors else ("partial" if n_triaged else "failed")
             tsum = (f"Triage: {n_triaged} triaged (escalate {tiers.get('escalate', 0)}, watch {tiers.get('watch', 0)}, "
                     f"clear {tiers.get('clear', 0)}) with {cfg.triage_model}."
+                    + (f" {backlog} still pending (cap TRIAGE_MAX_PER_RUN={cfg.triage_max_per_run})." if backlog else "")
                     + (f" Errors: {'; '.join(triage_errors[:3])}" if triage_errors else ""))
             store.finish_run(cur, triage_run, status=tstatus, summary=tsum,
                              error_text="; ".join(triage_errors) or None, items_scanned=n_triaged)
@@ -321,7 +326,8 @@ def weekly(components: tuple[str, ...] = ("registrations", "uspto", "web")) -> i
             baseline_runs = {r["id"] for r in cur.fetchall()}
         to_send = [h for h in esc if h["last_event_run"] not in baseline_runs]
         suppressed = [h for h in esc if h["last_event_run"] in baseline_runs]
-        email_note = "no email (nothing to escalate)"
+        email_note = (f"no email ({len(suppressed)} baseline escalation(s) recorded, not emailed)" if suppressed
+                      else "no email (nothing to escalate)")
         if to_send or reg_changes:
             text, html_body = deliver.format_escalation_email(to_send, reg_changes, watch["marks"])
             if cfg.dry_run:

@@ -105,10 +105,11 @@ def add_disposition(cur, hit_id: int | None, decision: str, note: str | None, de
                 (hit_id, decision, note, decided_by))
 
 
-PENDING_TRIAGE_SQL = """
-SELECT h.*
+PENDING_TRIAGE_FROM = """
 FROM tm_watch.hits h
 JOIN LATERAL (SELECT MAX(created_at) AS ev FROM tm_watch.hit_events WHERE hit_id = h.id) e ON TRUE
+LEFT JOIN LATERAL (SELECT run_id FROM tm_watch.hit_events WHERE hit_id = h.id ORDER BY created_at DESC, id DESC LIMIT 1) le ON TRUE
+LEFT JOIN tm_watch.runs er ON er.id = le.run_id
 LEFT JOIN LATERAL (SELECT MAX(created_at) AS tr FROM tm_watch.triage WHERE hit_id = h.id) t ON TRUE
 LEFT JOIN LATERAL (
     SELECT decision, decided_at FROM tm_watch.dispositions
@@ -119,7 +120,15 @@ WHERE h.source = ANY(%(sources)s)
   AND (t.tr IS NULL OR e.ev > t.tr)
   -- known/noise never re-triage unless a newer event (e.g. a USPTO status change) arrived after the decision
   AND NOT (COALESCE(d.decision, '') IN ('known', 'noise') AND d.decided_at >= e.ev)
-ORDER BY e.ev
+"""
+
+# Live events (which can alert) before baseline backlog; within each, opposition-window and primary-class
+# hits first, then oldest first. The per-run cap therefore never starves a live hit behind the backlog.
+PENDING_TRIAGE_SQL = "SELECT h.*" + PENDING_TRIAGE_FROM + """
+ORDER BY COALESCE(er.baseline, FALSE),
+         (h.event_type = 'published') DESC,
+         (h.raw->'prefilter'->>'best_scope' = 'primary') DESC,
+         e.ev
 LIMIT %(limit)s
 """
 
@@ -127,6 +136,11 @@ LIMIT %(limit)s
 def pending_triage(cur, sources: list[str], limit: int) -> list[dict]:
     cur.execute(PENDING_TRIAGE_SQL, {"sources": sources, "limit": limit})
     return [dict(r) for r in cur.fetchall()]
+
+
+def count_pending_triage(cur, sources: list[str]) -> int:
+    cur.execute("SELECT COUNT(*) AS n" + PENDING_TRIAGE_FROM, {"sources": sources})
+    return cur.fetchone()["n"]
 
 
 def save_triage(cur, hit_id: int, run_id: int, r) -> None:
