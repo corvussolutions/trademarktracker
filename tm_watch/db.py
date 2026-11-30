@@ -16,9 +16,31 @@ log = logging.getLogger(__name__)
 SCHEMA_SQL = Path(__file__).with_name("schema.sql")
 
 
+ROOTS = Path(__file__).resolve().parents[1] / "certs" / "render_postgres_roots.pem"
+_LOOPBACK = {"localhost", "127.0.0.1", "::1", ""}
+
+
+def tls_params(url: str) -> dict[str, str]:
+    """Muninn's DB TLS rule (munnin-2.0/dbtls.py), decided by the host, never by the URL:
+    Render external (*.render.com) -> verify-full against certs/render_postgres_roots.pem;
+    any other network host (incl. Render internal dpg-...-a, self-signed) -> at least require;
+    loopback / local socket -> as the URL says (tests)."""
+    host = (psycopg2.extensions.parse_dsn(url).get("host") or "").lower().rstrip(".")
+    if host.endswith(".render.com"):
+        return {"sslmode": "verify-full", "sslrootcert": str(ROOTS)}
+    if host in _LOOPBACK or host.startswith("/"):
+        return {}
+    mode = psycopg2.extensions.parse_dsn(url).get("sslmode", "")
+    return {} if mode in ("require", "verify-ca", "verify-full") else {"sslmode": "require"}
+
+
+def raw_connect(url: str, **kwargs):
+    return psycopg2.connect(url, **tls_params(url), **kwargs)
+
+
 @contextmanager
 def connect(url: str) -> Iterator[psycopg2.extensions.connection]:
-    conn = psycopg2.connect(url, cursor_factory=psycopg2.extras.RealDictCursor)
+    conn = raw_connect(url, cursor_factory=psycopg2.extras.RealDictCursor)
     try:
         yield conn
         conn.commit()

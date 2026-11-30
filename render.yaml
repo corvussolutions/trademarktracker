@@ -15,7 +15,10 @@ services:
     envVars:
       - key: PYTHON_VERSION
         value: "3.12.7"
-      # Shared corvus_logs Postgres. tm_watch tables live in schema tm_watch (created on first run).
+      # Shared corvus_logs Postgres, EXTERNAL URL (*.render.com), same as the other Corvus crons.
+      # tm_watch.db enforces verify-full against certs/render_postgres_roots.pem for Render external
+      # hosts (Muninn TLS rule); an internal dpg-...-a URL would get sslmode=require instead.
+      # tm_watch tables live in schema tm_watch (created on first run).
       - key: CORVUS_LOGS_DB_URL
         sync: false
       # Context DB (optional): publishes the `trademark_watch` scope. Same group weekly-review-prep uses.

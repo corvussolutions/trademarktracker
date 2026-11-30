@@ -53,7 +53,8 @@ def log_observability(conn, status: str, summary: str, context: dict[str, Any], 
 def write_context_scope(context_db_url: str, scope: str, content: str) -> bool:
     """Mirror of corvus-context-service updateContext(): new active version for scope+format 'full'."""
     try:
-        conn = psycopg2.connect(context_db_url)
+        from .db import raw_connect
+        conn = raw_connect(context_db_url)
     except psycopg2.Error as e:
         log.warning("Context DB connect failed: %s", e)
         return False
