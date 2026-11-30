@@ -181,16 +181,36 @@ def host_of(url: str) -> str:
         return ""
 
 
+def own_url(url: str) -> bool:
+    """True if the URL's host and path exactly match one of our own listings (seed.OWN_URLS)."""
+    from urllib.parse import urlsplit
+    try:
+        p = urlsplit(url or "")
+    except ValueError:
+        return False
+    if p.scheme not in ("http", "https") or p.username or p.password:
+        return False
+    host = (p.hostname or "").lower().rstrip(".")
+    return any(re.fullmatch(h, host) and re.fullmatch(pat, p.path) for h, pat in seed.OWN_URLS)
+
+
 def match_own_web(entities: list[dict], title: str, snippet: str, url: str) -> dict | None:
-    """Own properties are checked against the snippet too (a directory page names the host there)."""
-    return match_entity([e for e in entities if e["kind"] == "own"], text=f"{title} {snippet}", url=url)
+    """Own properties: exact host+path listings, own domains, or an own handle in the title or URL path.
+    The snippet and free text are deliberately not used: anyone can write our names into their page."""
+    if own_url(url):
+        return {"name": "own listing (seed.OWN_URLS)", "kind": "own"}
+    return match_entity([e for e in entities if e["kind"] == "own"], text=title, url=url)
 
 
 def match_entity(entities: list[dict], *, text: str = "", url: str = "", owner: str = "") -> dict | None:
     """Return the first seeded known/noise/own entity this hit belongs to, if any."""
     host = host_of(url) if url else ""
     text_norm = normalize(f"{text} {owner}")
-    url_norm = normalize(url)
+    from urllib.parse import urlsplit
+    try:
+        url_norm = normalize(urlsplit(url).path) if url else ""      # path only: never query or fragment
+    except ValueError:
+        url_norm = ""
     for e in entities:
         for d in e.get("domains") or []:
             d = d.lower()

@@ -394,13 +394,15 @@ def rescreen(conn, apply: bool) -> dict[str, int]:
     db.migrate(conn)
     db.seed_all(conn)
     marks = db.load_watch_config(conn)["marks"]
-    counts = {"checked": 0, "dropped": 0, "kept": 0, "retriage": 0, "own_web": 0}
+    counts = {"checked": 0, "dropped": 0, "kept": 0, "retriage": 0, "own_web": 0, "human_skipped": 0}
     with conn.cursor() as cur:
         run_id = store.start_run(cur, "tm-rescreen", baseline=True, dry_run=not apply)
         cur.execute("""SELECT h.id, h.raw,
                               (SELECT tier FROM tm_watch.triage t WHERE t.hit_id = h.id ORDER BY created_at DESC LIMIT 1) tier,
                               (SELECT decision FROM tm_watch.dispositions d WHERE d.hit_id = h.id AND decision <> 'note'
                                ORDER BY decided_at DESC LIMIT 1) decision,
+                              EXISTS (SELECT 1 FROM tm_watch.dispositions d WHERE d.hit_id = h.id
+                                      AND d.decided_by NOT IN ('seed', 'tm-watch')) human_decided,
                               -- already queued by a rescreen this week: do not queue (and pay for) it twice
                               EXISTS (SELECT 1 FROM tm_watch.hit_events e WHERE e.hit_id = h.id AND e.event = 'rescreen'
                                       AND e.created_at > NOW() - INTERVAL '7 days') recent_rescreen
@@ -412,7 +414,9 @@ def rescreen(conn, apply: bool) -> dict[str, int]:
             fr = evaluate_uspto(raw, marks)
             if not fr.keep:
                 counts["dropped"] += 1
-                if r["decision"] != "noise":
+                if r["human_decided"]:
+                    counts["human_skipped"] += 1     # a person already decided; report, never overwrite
+                elif r["decision"] != "noise":
                     store.add_disposition(cur, r["id"], "noise",
                                           f"rescreen: no longer passes the pre-filter ({fr.drop_reason})", "tm-watch")
                 continue
@@ -425,7 +429,9 @@ def rescreen(conn, apply: bool) -> dict[str, int]:
                 store.add_event(cur, r["id"], run_id, "rescreen", "pre-filter rules changed")
         cur.execute("""SELECT h.id, h.url, h.raw,
                               (SELECT decision FROM tm_watch.dispositions d WHERE d.hit_id = h.id AND decision <> 'note'
-                               ORDER BY decided_at DESC LIMIT 1) decision
+                               ORDER BY decided_at DESC LIMIT 1) decision,
+                              EXISTS (SELECT 1 FROM tm_watch.dispositions d WHERE d.hit_id = h.id
+                                      AND d.decided_by NOT IN ('seed', 'tm-watch')) human_decided
                        FROM tm_watch.hits h WHERE h.source = 'web'""")
         watch_entities = db.load_watch_config(conn)["entities"]
         for r in cur.fetchall():
@@ -433,11 +439,14 @@ def rescreen(conn, apply: bool) -> dict[str, int]:
             own = match_own_web(watch_entities, raw.get("title") or "", raw.get("snippet") or "", r["url"] or "")
             if own:
                 counts["own_web"] += 1
-                if r["decision"] != "noise":
+                if r["human_decided"]:
+                    counts["human_skipped"] += 1
+                elif r["decision"] != "noise":
                     store.add_disposition(cur, r["id"], "noise", f"rescreen: own property ({own['name']})", "tm-watch")
         summary = (f"Rescreen: {counts['own_web']} web hits are our own properties (noise). "
                    f"{counts['checked']} USPTO hits checked, {counts['dropped']} no longer match (noise), "
-                   f"{counts['kept']} still match, {counts['retriage']} queued for re-triage.")
+                   f"{counts['kept']} still match, {counts['retriage']} queued for re-triage."
+                   + (f" {counts['human_skipped']} with a human decision left unchanged." if counts["human_skipped"] else ""))
         store.finish_run(cur, run_id, status="ok", summary=summary, items_scanned=counts["checked"],
                          candidates=counts["kept"], new_hits=0)
     if apply:

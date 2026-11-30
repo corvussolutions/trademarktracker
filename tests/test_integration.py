@@ -207,7 +207,7 @@ def test_rescreen_marks_dropped_hits_noise_and_requeues_kept(env):
     assert c["dropped"] == 1 and not q("SELECT 1 FROM tm_watch.dispositions WHERE note LIKE 'rescreen%%'")
     with db.connect(TEST_DB) as conn:
         c = jobs.rescreen(conn, apply=True)
-    assert c == {"checked": 3, "dropped": 1, "kept": 2, "retriage": 2, "own_web": 0}   # KORVUS + MUNINN escalated earlier
+    assert c == {"checked": 3, "dropped": 1, "kept": 2, "retriage": 2, "own_web": 0, "human_skipped": 0}   # KORVUS + MUNINN escalated earlier
     assert not q("SELECT 1 FROM tm_watch.watch_terms WHERE term = '03.15'")   # stale code removed by seed sync
     noise = q("SELECT h.external_id FROM tm_watch.dispositions d JOIN tm_watch.hits h ON h.id = d.hit_id "
               "WHERE d.note LIKE 'rescreen%%'")
@@ -215,3 +215,17 @@ def test_rescreen_marks_dropped_hits_noise_and_requeues_kept(env):
     calls = env["triage_calls"]
     assert jobs.weekly() == 0
     assert env["triage_calls"] == calls + 2 and env["emails"] == []      # re-triaged, baseline: no email
+
+
+def test_rescreen_never_overwrites_a_human_decision(env):
+    from tm_watch import db, jobs
+    assert jobs.weekly() == 0
+    q("UPDATE tm_watch.hits SET raw = jsonb_set(raw, '{design_codes}', '[\"031501\"]') WHERE external_id = '99444444'")
+    q("INSERT INTO tm_watch.dispositions (hit_id, decision, note, decided_by) "
+      "SELECT id, 'sent_to_attorney', 'x', 'scott' FROM tm_watch.hits WHERE external_id = '99444444'")
+    with db.connect(TEST_DB) as conn:
+        c = jobs.rescreen(conn, apply=True)
+    assert c["dropped"] == 1 and c["human_skipped"] == 1
+    d = q("SELECT d.decision FROM tm_watch.dispositions d JOIN tm_watch.hits h ON h.id = d.hit_id "
+          "WHERE h.external_id = '99444444' ORDER BY d.id")
+    assert [r["decision"] for r in d] == ["sent_to_attorney"]

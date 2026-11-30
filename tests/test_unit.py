@@ -266,16 +266,31 @@ def test_db_tls_rule():
     assert tls_params("postgresql://postgres@localhost:55432/tmtest") == {}
 
 
-def test_own_podcast_listings_matched_by_id_or_host_not_title():
+def test_own_podcast_listings_matched_by_host_and_path_only():
     from tm_watch import seed
     from tm_watch.prefilter import match_own_web
     ents = seed.SEED_ENTITIES
-    assert match_own_web(ents, "The Corvus Effect - Podcast - Apple Podcasts", "",
-                         "https://podcasts.apple.com/gb/podcast/the-corvus-effect/id1780342717")
-    assert match_own_web(ents, "Ep. 57: TL;DL", "", "https://www.buzzsprout.com/2420590/episodes/17634098-ep-57")
-    assert match_own_web(ents, "The Corvus Effect - PODash", "Hosted by Scott Raven. Professional success",
-                         "https://www.podash.com/podcast/7095457/")
-    assert match_own_web(ents, "Unsupported browser", "", "https://open.spotify.com/show/1B5ETAVPztjMXPhRwUj8P0")
-    # A different show with the same title is still caught.
-    assert not match_own_web(ents, "The Corvus Effect - Podcast - Apple Podcasts", "Crypto trading tips",
-                             "https://podcasts.apple.com/us/podcast/the-corvus-effect/id1999999999")
+    own = [
+        "https://podcasts.apple.com/gb/podcast/the-corvus-effect/id1780342717",
+        "https://podcasts.apple.com/de/podcast/ep-86-x/id1780342717?i=1000739174574&l=en-GB",
+        "https://www.buzzsprout.com/2420590/episodes/17634098-ep-57?t=0",
+        "https://open.spotify.com/show/1B5ETAVPztjMXPhRwUj8P0",
+        "https://music.amazon.co.jp/podcasts/b10758a5-a0d8-4500-b132-ac8191807e71/episodes/x",
+        "https://nest.thecorvusroost.com/u/825714b1",
+        "https://www.linkedin.com/in/scott-raven-711a7519a/",
+    ]
+    for u in own:
+        assert match_own_web(ents, "t", "", u), u
+    not_own = [
+        "https://podcasts.apple.com/us/podcast/the-corvus-effect/id1999999999",          # same title, other show
+        "https://podcasts.apple.com/us/podcast/x/id1999999999?ref=id1780342717",        # ID only in the query
+        "https://evil.example/buzzsprout.com/2420590",                                   # ID only in another host's path
+        "https://www.buzzsprout.com/24205901",                                           # not a whole segment
+        "https://open.spotify.com.evil.example/show/1B5ETAVPztjMXPhRwUj8P0",            # look-alike host
+        "https://www.linkedin.com/in/someone-else/",
+    ]
+    for u in not_own:
+        assert not match_own_web(ents, "The Corvus Effect", "", u), u
+    # Free text naming our host is not enough.
+    assert not match_own_web(ents, "The Corvus Effect podcast", "Hosted by Scott Raven",
+                             "https://podcasts.example/corvus-effect")

@@ -116,14 +116,24 @@ SEED_ENTITIES = [
     # Our own properties: skipped entirely.
     {"name": "Corvus Solutions (own site)", "kind": "own", "match_terms": [], "domains": ["corvussolutions.co"], "note": None},
     {"name": "@corvusbizops (own social)", "kind": "own", "match_terms": ["CORVUSBIZOPS"], "domains": [], "note": "Also matched in URL path"},
-    # The Corvus Effect podcast: matched by show IDs in the URL and by the host's name in the title or snippet
-    # (directory/aggregator pages and guests' posts name the host). Never by show title, because a third
-    # party's "Corvus Effect" podcast is exactly what we want to catch. Show IDs from the Nov 2026 runs.
-    {"name": "The Corvus Effect podcast (own)", "kind": "own",
-     "match_terms": ["SCOTT RAVEN",
-                     "ID1780342717",                              # Apple Podcasts
-                     "1B5ETAVPZTJMXPHRWUJ8P0",                    # Spotify show
-                     "B10758A5 A0D8 4500 B132 AC8191807E71",      # Amazon Music
-                     "BUZZSPROUT COM 2420590"],                   # Buzzsprout
-     "domains": [], "note": "Own show and host; IDs matched in the URL path"},
+    # The Corvus Effect podcast: matched only by (host, path) in OWN_URLS below, never by show title (a third
+    # party's "Corvus Effect" podcast is what we want to catch) and never by free text such as the host's name,
+    # which anyone could add to their own page. Entry kept so the seeded row's old match terms are cleared.
+    {"name": "The Corvus Effect podcast (own)", "kind": "own", "match_terms": [], "domains": [],
+     "note": "Matched by OWN_URLS (host + path) in seed.py"},
+    {"name": "The Corvus Roost (own site)", "kind": "own", "match_terms": [], "domains": ["thecorvusroost.com"], "note": None},
+]
+
+
+# Own web properties identified by exact host and path (query, fragment and userinfo are never consulted).
+# (host regex, path regex), both full matches; IDs come from the Nov 2026 runs.
+OWN_URLS = [
+    (r"podcasts\.apple\.com", r"/[a-z]{2}/podcast/[^/]+/id1780342717/?"),
+    (r"open\.spotify\.com", r"/show/1B5ETAVPztjMXPhRwUj8P0/?"),
+    (r"music\.amazon\.(com|co\.uk|co\.jp|de|fr|it|es|ca|com\.au|in|com\.br|com\.mx)",
+     r"(/[a-z]{2}-[a-z]{2})?/podcasts/b10758a5-a0d8-4500-b132-ac8191807e71(/.*)?"),
+    (r"(www\.)?buzzsprout\.com", r"/2420590(/.*)?"),
+    (r"(www\.)?podash\.com", r"/podcast/7095457/?"),
+    (r"(www\.)?chatpods\.com", r"/search/show/84u86JMBkt4OByIsy0vu/?"),
+    (r"(www\.)?linkedin\.com", r"/in/scott-raven-711a7519a/?"),
 ]
