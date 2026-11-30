@@ -195,8 +195,8 @@ def own_url(url: str) -> bool:
 
 
 def match_own_web(entities: list[dict], title: str, snippet: str, url: str) -> dict | None:
-    """Own properties: exact host+path listings, own domains, or an own handle in the title or URL path.
-    The snippet and free text are deliberately not used: anyone can write our names into their page."""
+    """Own properties: exact host+path listings (seed.OWN_URLS) or own domains. Titles, snippets and other
+    free text are deliberately not used: anyone can write our names or handles into their own page."""
     if own_url(url):
         return {"name": "own listing (seed.OWN_URLS)", "kind": "own"}
     return match_entity([e for e in entities if e["kind"] == "own"], text=title, url=url)
@@ -206,17 +206,14 @@ def match_entity(entities: list[dict], *, text: str = "", url: str = "", owner: 
     """Return the first seeded known/noise/own entity this hit belongs to, if any."""
     host = host_of(url) if url else ""
     text_norm = normalize(f"{text} {owner}")
-    from urllib.parse import urlsplit
-    try:
-        url_norm = normalize(urlsplit(url).path) if url else ""      # path only: never query or fragment
-    except ValueError:
-        url_norm = ""
     for e in entities:
         for d in e.get("domains") or []:
             d = d.lower()
             if host and (host == d or host.endswith("." + d)):
                 return e
+        if e["kind"] == "own":
+            continue   # own properties: domains above or seed.OWN_URLS only, never free text or URL substrings
         for t in e.get("match_terms") or []:
-            if contains_phrase(text_norm, t) or (e["kind"] == "own" and normalize(t) in url_norm):
+            if contains_phrase(text_norm, t):
                 return e
     return None

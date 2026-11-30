@@ -278,6 +278,8 @@ def test_own_podcast_listings_matched_by_host_and_path_only():
         "https://music.amazon.co.jp/podcasts/b10758a5-a0d8-4500-b132-ac8191807e71/episodes/x",
         "https://nest.thecorvusroost.com/u/825714b1",
         "https://www.linkedin.com/in/scott-raven-711a7519a/",
+        "https://x.com/corvusbizops/status/123",
+        "https://www.instagram.com/corvusbizops/",
     ]
     for u in own:
         assert match_own_web(ents, "t", "", u), u
@@ -288,9 +290,12 @@ def test_own_podcast_listings_matched_by_host_and_path_only():
         "https://www.buzzsprout.com/24205901",                                           # not a whole segment
         "https://open.spotify.com.evil.example/show/1B5ETAVPztjMXPhRwUj8P0",            # look-alike host
         "https://www.linkedin.com/in/someone-else/",
+        "https://evil.example/corvusbizops/",                                            # handle on another host
+        "https://x.com/corvusbizops_fan",                                                # not the whole segment
     ]
     for u in not_own:
         assert not match_own_web(ents, "The Corvus Effect", "", u), u
     # Free text naming our host is not enough.
     assert not match_own_web(ents, "The Corvus Effect podcast", "Hosted by Scott Raven",
                              "https://podcasts.example/corvus-effect")
+    assert not match_own_web(ents, "Corvus Effect by @corvusbizops", "", "https://podcasts.example/x")

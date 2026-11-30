@@ -115,7 +115,7 @@ SEED_ENTITIES = [
 
     # Our own properties: skipped entirely.
     {"name": "Corvus Solutions (own site)", "kind": "own", "match_terms": [], "domains": ["corvussolutions.co"], "note": None},
-    {"name": "@corvusbizops (own social)", "kind": "own", "match_terms": ["CORVUSBIZOPS"], "domains": [], "note": "Also matched in URL path"},
+    {"name": "@corvusbizops (own social)", "kind": "own", "match_terms": [], "domains": [], "note": "Matched by OWN_URLS (host + path)"},
     # The Corvus Effect podcast: matched only by (host, path) in OWN_URLS below, never by show title (a third
     # party's "Corvus Effect" podcast is what we want to catch) and never by free text such as the host's name,
     # which anyone could add to their own page. Entry kept so the seeded row's old match terms are cleared.
@@ -136,4 +136,9 @@ OWN_URLS = [
     (r"(www\.)?podash\.com", r"/podcast/7095457/?"),
     (r"(www\.)?chatpods\.com", r"/search/show/84u86JMBkt4OByIsy0vu/?"),
     (r"(www\.)?linkedin\.com", r"/in/scott-raven-711a7519a/?"),
+    # @corvusbizops social profiles (the profile and anything under it, e.g. a post)
+    (r"(www\.|mobile\.)?(x|twitter)\.com", r"/corvusbizops(/.*)?"),
+    (r"(www\.)?(instagram|threads|tiktok)\.(com|net)", r"/@?corvusbizops(/.*)?"),
+    (r"(www\.|m\.)?(facebook|youtube)\.com", r"/@?corvusbizops(/.*)?"),
+    (r"(www\.)?linkedin\.com", r"/company/corvusbizops(/.*)?"),
 ]
