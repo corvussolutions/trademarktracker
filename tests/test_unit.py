@@ -264,3 +264,18 @@ def test_db_tls_rule():
     assert tls_params("postgresql://u:p@dpg-abc123-a/corvus_logs") == {"sslmode": "require"}
     assert tls_params("postgresql://u:p@dpg-abc123-a/corvus_logs?sslmode=verify-ca") == {}
     assert tls_params("postgresql://postgres@localhost:55432/tmtest") == {}
+
+
+def test_own_podcast_listings_matched_by_id_or_host_not_title():
+    from tm_watch import seed
+    from tm_watch.prefilter import match_own_web
+    ents = seed.SEED_ENTITIES
+    assert match_own_web(ents, "The Corvus Effect - Podcast - Apple Podcasts", "",
+                         "https://podcasts.apple.com/gb/podcast/the-corvus-effect/id1780342717")
+    assert match_own_web(ents, "Ep. 57: TL;DL", "", "https://www.buzzsprout.com/2420590/episodes/17634098-ep-57")
+    assert match_own_web(ents, "The Corvus Effect - PODash", "Hosted by Scott Raven. Professional success",
+                         "https://www.podash.com/podcast/7095457/")
+    assert match_own_web(ents, "Unsupported browser", "", "https://open.spotify.com/show/1B5ETAVPztjMXPhRwUj8P0")
+    # A different show with the same title is still caught.
+    assert not match_own_web(ents, "The Corvus Effect - Podcast - Apple Podcasts", "Crypto trading tips",
+                             "https://podcasts.apple.com/us/podcast/the-corvus-effect/id1999999999")

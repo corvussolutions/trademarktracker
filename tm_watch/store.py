@@ -126,8 +126,8 @@ WHERE h.source = ANY(%(sources)s)
 # hits first, then oldest first. The per-run cap therefore never starves a live hit behind the backlog.
 PENDING_TRIAGE_SQL = "SELECT h.*" + PENDING_TRIAGE_FROM + """
 ORDER BY COALESCE(er.baseline, FALSE),
-         (h.event_type = 'published') DESC,
-         (h.raw->'prefilter'->>'best_scope' = 'primary') DESC,
+         (h.event_type = 'published') IS TRUE DESC,          -- IS TRUE: web hits (NULL) must not sort first
+         (h.raw->'prefilter'->>'best_scope' = 'primary') IS TRUE DESC,
          e.ev
 LIMIT %(limit)s
 """

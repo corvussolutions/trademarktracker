@@ -207,7 +207,7 @@ def test_rescreen_marks_dropped_hits_noise_and_requeues_kept(env):
     assert c["dropped"] == 1 and not q("SELECT 1 FROM tm_watch.dispositions WHERE note LIKE 'rescreen%%'")
     with db.connect(TEST_DB) as conn:
         c = jobs.rescreen(conn, apply=True)
-    assert c == {"checked": 3, "dropped": 1, "kept": 2, "retriage": 2}   # KORVUS + MUNINN escalated earlier
+    assert c == {"checked": 3, "dropped": 1, "kept": 2, "retriage": 2, "own_web": 0}   # KORVUS + MUNINN escalated earlier
     assert not q("SELECT 1 FROM tm_watch.watch_terms WHERE term = '03.15'")   # stale code removed by seed sync
     noise = q("SELECT h.external_id FROM tm_watch.dispositions d JOIN tm_watch.hits h ON h.id = d.hit_id "
               "WHERE d.note LIKE 'rescreen%%'")

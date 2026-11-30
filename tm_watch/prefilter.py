@@ -181,6 +181,11 @@ def host_of(url: str) -> str:
         return ""
 
 
+def match_own_web(entities: list[dict], title: str, snippet: str, url: str) -> dict | None:
+    """Own properties are checked against the snippet too (a directory page names the host there)."""
+    return match_entity([e for e in entities if e["kind"] == "own"], text=f"{title} {snippet}", url=url)
+
+
 def match_entity(entities: list[dict], *, text: str = "", url: str = "", owner: str = "") -> dict | None:
     """Return the first seeded known/noise/own entity this hit belongs to, if any."""
     host = host_of(url) if url else ""

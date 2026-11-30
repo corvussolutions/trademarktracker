@@ -15,7 +15,7 @@ from zoneinfo import ZoneInfo
 
 from . import db, deliver, registrations, store, uspto, web
 from .config import Config
-from .prefilter import evaluate_uspto, evaluate_web, match_entity
+from .prefilter import evaluate_uspto, evaluate_web, match_entity, match_own_web
 from .triage import Triager
 
 log = logging.getLogger(__name__)
@@ -210,6 +210,8 @@ def run_web(conn, cfg: Config, watch: dict, today: date) -> ComponentResult:
                     if canon in seen:
                         continue
                     seen.add(canon)
+                    if match_own_web(watch["entities"], r.title, r.snippet, r.url):
+                        continue
                     ent = match_entity(watch["entities"], text=r.title, url=r.url)
                     if ent and ent["kind"] == "own":
                         continue
@@ -392,13 +394,16 @@ def rescreen(conn, apply: bool) -> dict[str, int]:
     db.migrate(conn)
     db.seed_all(conn)
     marks = db.load_watch_config(conn)["marks"]
-    counts = {"checked": 0, "dropped": 0, "kept": 0, "retriage": 0}
+    counts = {"checked": 0, "dropped": 0, "kept": 0, "retriage": 0, "own_web": 0}
     with conn.cursor() as cur:
         run_id = store.start_run(cur, "tm-rescreen", baseline=True, dry_run=not apply)
         cur.execute("""SELECT h.id, h.raw,
                               (SELECT tier FROM tm_watch.triage t WHERE t.hit_id = h.id ORDER BY created_at DESC LIMIT 1) tier,
                               (SELECT decision FROM tm_watch.dispositions d WHERE d.hit_id = h.id AND decision <> 'note'
-                               ORDER BY decided_at DESC LIMIT 1) decision
+                               ORDER BY decided_at DESC LIMIT 1) decision,
+                              -- already queued by a rescreen this week: do not queue (and pay for) it twice
+                              EXISTS (SELECT 1 FROM tm_watch.hit_events e WHERE e.hit_id = h.id AND e.event = 'rescreen'
+                                      AND e.created_at > NOW() - INTERVAL '7 days') recent_rescreen
                        FROM tm_watch.hits h WHERE h.source = 'uspto'""")
         rows = cur.fetchall()
         for r in rows:
@@ -415,10 +420,23 @@ def rescreen(conn, apply: bool) -> dict[str, int]:
             raw["prefilter"] = _prefilter_info(fr)
             cur.execute("UPDATE tm_watch.hits SET raw = %s, matched_marks = %s WHERE id = %s",
                         (db.jsonb(raw), fr.mark_keys, r["id"]))
-            if r["tier"] in ("escalate", "watch"):
+            if r["tier"] in ("escalate", "watch") and not r["recent_rescreen"]:
                 counts["retriage"] += 1
                 store.add_event(cur, r["id"], run_id, "rescreen", "pre-filter rules changed")
-        summary = (f"Rescreen: {counts['checked']} USPTO hits checked, {counts['dropped']} no longer match (noise), "
+        cur.execute("""SELECT h.id, h.url, h.raw,
+                              (SELECT decision FROM tm_watch.dispositions d WHERE d.hit_id = h.id AND decision <> 'note'
+                               ORDER BY decided_at DESC LIMIT 1) decision
+                       FROM tm_watch.hits h WHERE h.source = 'web'""")
+        watch_entities = db.load_watch_config(conn)["entities"]
+        for r in cur.fetchall():
+            raw = r["raw"] or {}
+            own = match_own_web(watch_entities, raw.get("title") or "", raw.get("snippet") or "", r["url"] or "")
+            if own:
+                counts["own_web"] += 1
+                if r["decision"] != "noise":
+                    store.add_disposition(cur, r["id"], "noise", f"rescreen: own property ({own['name']})", "tm-watch")
+        summary = (f"Rescreen: {counts['own_web']} web hits are our own properties (noise). "
+                   f"{counts['checked']} USPTO hits checked, {counts['dropped']} no longer match (noise), "
                    f"{counts['kept']} still match, {counts['retriage']} queued for re-triage.")
         store.finish_run(cur, run_id, status="ok", summary=summary, items_scanned=counts["checked"],
                          candidates=counts["kept"], new_hits=0)

@@ -116,7 +116,14 @@ SEED_ENTITIES = [
     # Our own properties: skipped entirely.
     {"name": "Corvus Solutions (own site)", "kind": "own", "match_terms": [], "domains": ["corvussolutions.co"], "note": None},
     {"name": "@corvusbizops (own social)", "kind": "own", "match_terms": ["CORVUSBIZOPS"], "domains": [], "note": "Also matched in URL path"},
-    # TODO: add the exact podcast-listing URLs/domains for The Corvus Effect (Apple, Spotify, etc.)
-    # as 'own' once known. Not matching by show title, because a third party's "Corvus Effect"
-    # podcast is exactly what we want to catch.
+    # The Corvus Effect podcast: matched by show IDs in the URL and by the host's name in the title or snippet
+    # (directory/aggregator pages and guests' posts name the host). Never by show title, because a third
+    # party's "Corvus Effect" podcast is exactly what we want to catch. Show IDs from the Nov 2026 runs.
+    {"name": "The Corvus Effect podcast (own)", "kind": "own",
+     "match_terms": ["SCOTT RAVEN",
+                     "ID1780342717",                              # Apple Podcasts
+                     "1B5ETAVPZTJMXPHRWUJ8P0",                    # Spotify show
+                     "B10758A5 A0D8 4500 B132 AC8191807E71",      # Amazon Music
+                     "BUZZSPROUT COM 2420590"],                   # Buzzsprout
+     "domains": [], "note": "Own show and host; IDs matched in the URL path"},
 ]
