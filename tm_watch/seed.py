@@ -1,0 +1,120 @@
+"""Seed data (spec section 2). Source of truth for registered rights: the USPTO certificates
+(98895483.pdf, 98900335.pdf, 98931522.pdf, 98967027.pdf). Seeding is idempotent and
+re-applies this file's values on every run, so edit here (or in the DB, then here)."""
+from __future__ import annotations
+
+from datetime import date
+
+OWNER_NAME = "Corvus Empowerment Solutions LLC"
+OWNER_EXCLUSIONS = ["CORVUS EMPOWERMENT SOLUTIONS"]   # normalized substrings, owner field
+ATTORNEY_EXCLUSIONS = ["SCOTT RAVEN"]                  # normalized substrings, attorney/correspondent
+
+BUSINESS_PRIMARY = ["042", "009", "035"]
+
+COACHING_41 = ("Educational services, namely, providing coaching in the fields of lifestyle, career, "
+               "health, money, family, personal development")
+PODCAST_41 = ("Entertainment services, namely, providing podcasts in the field of lifestyle, career, "
+              "health, money, family, personal development")
+
+MARKS = [
+    {
+        "key": "corvus", "display_name": "Corvus", "type": "standard_characters", "status": "registered",
+        "reg_no": "7905313", "serial_no": "98895483",
+        "registered_on": date(2025, 8, 19), "filed_on": date(2024, 12, 10), "first_use_on": date(2024, 10, 21),
+        "classes": ["041"], "goods_services_registered": COACHING_41, "design_description": None,
+        "watch_scope_text": "Sprout scope: CORVUS in 041/044/045 (wellness consulting, career coaching, personal growth consulting).",
+        "classes_primary": ["041", *BUSINESS_PRIMARY], "classes_related": ["045", "038", "044"],
+        "terms": ["CORVUS", "KORVUS", "CORVIS", "CORVOS", "CORVID"],
+        "web_term": "Corvus",
+    },
+    {
+        "key": "corvus_effect", "display_name": "The Corvus Effect", "type": "standard_characters", "status": "registered",
+        "reg_no": "7905977", "serial_no": "98900335",
+        "registered_on": date(2025, 8, 19), "filed_on": date(2024, 12, 12), "first_use_on": date(2024, 11, 13),
+        "classes": ["041"], "goods_services_registered": PODCAST_41, "design_description": None,
+        "watch_scope_text": "Sprout scope: CORVUS EFFECT in 041/045 (group coaching, leadership forums, personal growth consulting). Registered for podcasts.",
+        "classes_primary": ["041", "009"], "classes_related": ["042", "035", "045", "038"],
+        "terms": ["CORVUS EFFECT", "KORVUS EFFECT", "CORVUS AFFECT", "RAVEN EFFECT"],
+        "web_term": "Corvus Effect",
+    },
+    {
+        "key": "corvus_logo", "display_name": "Corvus logo (capital R with bird)", "type": "design", "status": "registered",
+        "reg_no": "7930114", "serial_no": "98931522",
+        "registered_on": date(2025, 9, 2), "filed_on": date(2024, 12, 31), "first_use_on": date(2024, 10, 21),
+        "classes": ["041"],
+        "goods_services_registered": ("Education services, namely, providing coaching in the field of lifestyle, career, "
+                                      "health, money, family, personal development; " + PODCAST_41),
+        "design_description": "The mark consists of a capital R with the interior of the letter formed from the image of a bird.",
+        "watch_scope_text": "Sprout scope: logo in 041 (classes, seminars, courses, podcasts). Registered for coaching and podcasts.",
+        "classes_primary": ["041", *BUSINESS_PRIMARY], "classes_related": ["045", "038"],
+        "terms": [],
+        # Design Search Code 03.15 = Birds. VERIFY against the current USPTO Design Search Code Manual.
+        "design_codes": ["03.15"],
+        "letter_codes": [],  # TODO: stylized letter "R" codes, verify in the Design Search Code Manual
+        "web_term": None,
+    },
+    {
+        "key": "corvus_roost", "display_name": "The Corvus Roost", "type": "standard_characters", "status": "registered",
+        "reg_no": "7958029", "serial_no": "98967027",
+        "registered_on": date(2025, 9, 23), "filed_on": date(2025, 1, 15), "first_use_on": date(2024, 10, 21),
+        "classes": ["041"], "goods_services_registered": COACHING_41, "design_description": None,
+        "watch_scope_text": "Sprout scope: CORVUS ROOST in 041 (courses, masterclasses, leadership, career management).",
+        "classes_primary": ["041"], "classes_related": ["042", "009", "035", "045", "038"],
+        "terms": ["CORVUS ROOST", "RAVEN ROOST", "RAVENS ROOST", "CROW ROOST", "CORVID ROOST"],
+        "web_term": "Corvus Roost",
+    },
+    {
+        "key": "muninn", "display_name": "Muninn (unregistered product name)", "type": "unregistered", "status": "unregistered",
+        "reg_no": None, "serial_no": None, "registered_on": None, "filed_on": None, "first_use_on": None,
+        "classes": [], "goods_services_registered": None, "design_description": None,
+        "watch_scope_text": "Unregistered. Product name for Muninn, an AI chief of staff SaaS for independents. Any MUNINN/HUGINN filing in 009/035/042 could block a future filing.",
+        "classes_primary": list(BUSINESS_PRIMARY), "classes_related": ["041", "038", "045"],
+        "terms": ["MUNINN", "MUNIN", "MUNNIN", "HUGINN", "HUGIN", "HUGINN AND MUNINN"],
+        "web_term": "Muninn",
+    },
+]
+
+# Business-nature class weights (spec 2c). Used in the triage prompt.
+CLASS_NOTES = {
+    "041": "Education, coaching, podcasts (registered class)",
+    "042": "SaaS, AI software services, PaaS (Muninn core) - primary",
+    "009": "Downloadable software, apps, downloadable courses/podcasts - primary",
+    "035": "Business management consulting, executive/admin support ('chief of staff') - primary",
+    "045": "Personal growth and motivation consulting - related",
+    "038": "Online forums, chat, communication platforms - related",
+    "044": "Wellness and health consulting - related (downgraded)",
+}
+
+# Extra web queries (spec 5, section 2d note).
+EXTRA_WEB_QUERIES = [
+    '"Muninn" AI', '"Muninn" chief of staff', '"Muninn" software',
+    '"Corvus" AI software', '"Corvus" chief of staff',
+]
+
+# Known baseline (not new, do not alert) and noise (never triaged). Spec 2, "Known baseline".
+SEED_ENTITIES = [
+    {"name": "Corvus Coaching", "kind": "known", "match_terms": ["CORVUS COACHING"], "domains": ["nowthenmagazine.com"], "note": "Life coach; 11/2026 Sprout knockout report"},
+    {"name": "Corvus Innovation", "kind": "known", "match_terms": ["CORVUS INNOVATION"], "domains": ["corvusinnovation.com"], "note": "Executive career coaching; 11/2026 Sprout report"},
+    {"name": "Corvus Consulting, LLC", "kind": "known", "match_terms": ["CORVUS CONSULTING"], "domains": ["corvus-consulting-llc.com"], "note": "Defense consulting; 11/2026 Sprout report"},
+    {"name": "Corvus Wellness", "kind": "known", "match_terms": ["CORVUS WELLNESS"], "domains": ["corvuswellness.ca"], "note": "Massage therapy; 11/2026 Sprout report"},
+
+    {"name": "Marvel Corvus Glaive / Corvus and Proxima", "kind": "noise", "match_terms": ["CORVUS GLAIVE", "CORVUS AND PROXIMA"], "domains": ["marvel.com"], "note": None},
+    {"name": "Warhammer Corvus Corax", "kind": "noise", "match_terms": ["CORVUS CORAX"], "domains": ["warhammer.com", "games-workshop.com"], "note": None},
+    {"name": "Epic Seven Dark Corvus", "kind": "noise", "match_terms": ["DARK CORVUS"], "domains": [], "note": None},
+    {"name": "Corvus Insurance", "kind": "noise", "match_terms": ["CORVUS INSURANCE"], "domains": ["corvusinsurance.com"], "note": None},
+    {"name": "Corvus Coffee", "kind": "noise", "match_terms": ["CORVUS COFFEE"], "domains": ["corvuscoffee.com"], "note": None},
+    {"name": "Corvus Pharmaceuticals", "kind": "noise", "match_terms": ["CORVUS PHARMACEUTICALS", "CORVUS PHARMA"], "domains": ["corvuspharma.com"], "note": None},
+    {"name": "Corvus Robotics", "kind": "noise", "match_terms": ["CORVUS ROBOTICS"], "domains": ["corvus-robotics.com"], "note": None},
+    {"name": "Corvus Energy", "kind": "noise", "match_terms": ["CORVUS ENERGY"], "domains": ["corvusenergy.com"], "note": None},
+    {"name": "Corvus Cycles", "kind": "noise", "match_terms": ["CORVUS CYCLES"], "domains": [], "note": None},
+    {"name": "blackcrows Corvus ski", "kind": "noise", "match_terms": ["BLACKCROWS CORVUS", "BLACK CROWS CORVUS"], "domains": ["black-crows.com"], "note": None},
+    {"name": "Corvus Airlines", "kind": "noise", "match_terms": ["CORVUS AIRLINES"], "domains": [], "note": None},
+    {"name": "Wikipedia genus page", "kind": "noise", "match_terms": [], "domains": ["wikipedia.org"], "note": "Corvus genus page"},
+
+    # Our own properties: skipped entirely.
+    {"name": "Corvus Solutions (own site)", "kind": "own", "match_terms": [], "domains": ["corvussolutions.co"], "note": None},
+    {"name": "@corvusbizops (own social)", "kind": "own", "match_terms": ["CORVUSBIZOPS"], "domains": [], "note": "Also matched in URL path"},
+    # TODO: add the exact podcast-listing URLs/domains for The Corvus Effect (Apple, Spotify, etc.)
+    # as 'own' once known. Not matching by show title, because a third party's "Corvus Effect"
+    # podcast is exactly what we want to catch.
+]

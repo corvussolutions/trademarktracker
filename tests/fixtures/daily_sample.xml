@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<trademark-applications-daily>
+  <version><version-no>2.0</version-no></version>
+  <application-information>
+    <file-segments>
+      <file-segment>TRMK</file-segment>
+      <action-keys>
+        <action-key>NA</action-key>
+        <case-file>
+          <serial-number>99111111</serial-number>
+          <registration-number>0000000</registration-number>
+          <transaction-date>20261127</transaction-date>
+          <case-file-header>
+            <filing-date>20261120</filing-date>
+            <status-code>630</status-code>
+            <status-date>20261125</status-date>
+            <mark-identification>KORVUS COACHING</mark-identification>
+            <attorney-name>Jane Lawyer</attorney-name>
+          </case-file-header>
+          <case-file-statements>
+            <case-file-statement><type-code>GS0411</type-code><text>Life coaching services</text></case-file-statement>
+          </case-file-statements>
+          <classifications><classification><international-code>041</international-code></classification></classifications>
+          <case-file-owners><case-file-owner><party-name>Korvus Coaching Inc.</party-name><city>Austin</city><state>TX</state></case-file-owner></case-file-owners>
+        </case-file>
+        <case-file>
+          <serial-number>99222222</serial-number>
+          <case-file-header>
+            <filing-date>20261120</filing-date><status-code>630</status-code><status-date>20261125</status-date>
+            <mark-identification>CORVUS</mark-identification>
+          </case-file-header>
+          <classifications><classification><international-code>012</international-code></classification></classifications>
+          <case-file-owners><case-file-owner><party-name>Corvus Cycles GmbH</party-name></case-file-owner></case-file-owners>
+        </case-file>
+        <case-file>
+          <serial-number>99333333</serial-number>
+          <case-file-header>
+            <filing-date>20261120</filing-date><status-code>630</status-code><status-date>20261125</status-date>
+            <mark-identification>THE CORVUS NEST</mark-identification>
+          </case-file-header>
+          <classifications><classification><international-code>041</international-code></classification></classifications>
+          <case-file-owners><case-file-owner><party-name>Corvus Empowerment Solutions LLC</party-name></case-file-owner></case-file-owners>
+        </case-file>
+        <case-file>
+          <serial-number>99444444</serial-number>
+          <case-file-header>
+            <filing-date>20261001</filing-date><status-code>630</status-code><status-date>20261125</status-date>
+            <mark-drawing-code>2000</mark-drawing-code>
+          </case-file-header>
+          <classifications><classification><international-code>041</international-code></classification></classifications>
+          <design-searches><design-search><code>031501</code></design-search></design-searches>
+          <case-file-owners><case-file-owner><party-name>Bird Learning LLC</party-name></case-file-owner></case-file-owners>
+        </case-file>
+        <case-file>
+          <serial-number>99555555</serial-number>
+          <case-file-header>
+            <filing-date>20260301</filing-date><status-code>686</status-code><status-date>20261124</status-date>
+            <published-for-opposition-date>20261124</published-for-opposition-date>
+            <mark-identification>MUNINN AI</mark-identification>
+          </case-file-header>
+          <case-file-statements>
+            <case-file-statement><type-code>GS0421</type-code><text>Software as a service featuring AI assistants</text></case-file-statement>
+          </case-file-statements>
+          <classifications><classification><international-code>042</international-code></classification></classifications>
+          <case-file-owners><case-file-owner><party-name>Raven Labs Inc.</party-name></case-file-owner></case-file-owners>
+        </case-file>
+      </action-keys>
+    </file-segments>
+  </application-information>
+</trademark-applications-daily>

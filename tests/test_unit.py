@@ -1,0 +1,175 @@
+"""Unit tests (no DB, no network). Mirrors spec section 12 acceptance tests."""
+from datetime import date
+from pathlib import Path
+
+import pytest
+
+from tm_watch import registrations, seed, uspto, web
+from tm_watch.prefilter import evaluate_uspto, evaluate_web, match_entity, normalize
+from tm_watch.triage import TriageResult, apply_overrides
+
+FIX = Path(__file__).parent / "fixtures" / "daily_sample.xml"
+MARKS = {m["key"]: dict(m) for m in seed.MARKS}
+ENTITIES = seed.SEED_ENTITIES
+
+
+def recs():
+    return {r["serial"]: r for r in uspto.iter_case_files(str(FIX), date(2026, 11, 27))}
+
+
+# --- normalization -------------------------------------------------------------------------
+
+def test_normalize_drops_leading_the_and_punctuation():
+    assert normalize("The Corvus-Effect!") == "CORVUS EFFECT"
+    assert normalize("the corvus roost") == "CORVUS ROOST"
+
+
+# --- parser --------------------------------------------------------------------------------
+
+def test_parser_extracts_fields():
+    r = recs()
+    assert set(r) == {"99111111", "99222222", "99333333", "99444444", "99555555"}
+    k = r["99111111"]
+    assert k["mark_text"] == "KORVUS COACHING"
+    assert k["classes"] == ["041"]
+    assert k["reg_no"] is None  # all-zero registration number treated as none
+    assert k["owner"] == "Korvus Coaching Inc."
+    assert "Life coaching" in k["goods_services"]
+    assert k["event_type"] == "new_filing"
+    assert r["99555555"]["event_type"] == "published"
+    assert r["99555555"]["publication_date"] == date(2026, 11, 24)
+    assert r["99444444"]["design_codes"] == ["031501"]
+
+
+# --- pre-filter (spec 12.3) -------------------------------------------------------------------
+
+def test_own_filing_excluded():
+    fr = evaluate_uspto(recs()["99333333"], MARKS)
+    assert not fr.keep and fr.drop_reason == "own_filing"
+
+
+def test_korvus_coaching_041_is_candidate():
+    fr = evaluate_uspto(recs()["99111111"], MARKS)
+    assert fr.keep and "corvus" in fr.mark_keys and fr.best_scope == "primary"
+
+
+def test_corvus_class_012_dropped():
+    fr = evaluate_uspto(recs()["99222222"], MARKS)
+    assert not fr.keep and fr.drop_reason == "class_out_of_scope"
+
+
+def test_bird_design_041_is_logo_candidate():
+    fr = evaluate_uspto(recs()["99444444"], MARKS)
+    assert fr.keep and fr.mark_keys == ["corvus_logo"]
+
+
+def test_fuzzy_variants_and_stopwords():
+    base = {"classes": ["041"], "owner": "X"}
+    assert evaluate_uspto(dict(base, mark_text="KORVAS ACADEMY"), MARKS).keep
+    assert evaluate_uspto(dict(base, mark_text="CORVUSS"), MARKS).keep
+    assert not evaluate_uspto(dict(base, mark_text="CURVES"), MARKS).keep
+    assert not evaluate_uspto(dict(base, mark_text="RAVEN"), MARKS).keep
+
+
+def test_corvus_any_words_primary_class():
+    fr = evaluate_uspto({"mark_text": "BLUE CORVUS LABS", "classes": ["042"], "owner": "X"}, MARKS)
+    assert fr.keep and fr.best_scope == "primary"
+
+
+def test_related_class_scope():
+    fr = evaluate_uspto({"mark_text": "CORVUS", "classes": ["044"], "owner": "X"}, MARKS)
+    assert fr.keep and fr.best_scope == "related"
+
+
+def test_muninn_primary():
+    fr = evaluate_uspto(recs()["99555555"], MARKS)
+    assert fr.keep and "muninn" in fr.mark_keys and fr.best_scope == "primary"
+
+
+def test_web_filter_and_entities():
+    assert evaluate_web("The Corvus Effect podcast", "", MARKS).mark_keys == ["corvus_effect"]
+    assert not evaluate_web("Crows are smart", "nothing here", MARKS).keep
+    assert match_entity(ENTITIES, text="x", url="https://www.corvussolutions.co/about")["kind"] == "own"
+    assert match_entity(ENTITIES, text="Corvus Insurance cyber policies", url="https://example.com")["kind"] == "noise"
+    assert match_entity(ENTITIES, text="Corvus", url="https://en.wikipedia.org/wiki/Corvus")["kind"] == "noise"
+    assert match_entity(ENTITIES, text="Corvus Innovation", url="https://corvusinnovation.com")["kind"] == "known"
+    assert match_entity(ENTITIES, text="New Corvus Academy", url="https://example.com") is None
+
+
+def test_canonical_url():
+    assert web.canonical_url("http://www.Example.com/a/?utm_source=x&b=2#frag") == "https://example.com/a?b=2"
+
+
+def test_query_budget():
+    qs = web.build_queries(MARKS)
+    assert len(qs) <= 60
+    assert ("corvus_effect", '"Corvus Effect" podcast') in qs
+    assert not any(k == "corvus_logo" for k, _ in qs)
+
+
+# --- opposition + deadlines (spec 4.6, 5b) ------------------------------------------------------
+
+def test_opposition_deadline():
+    assert uspto.opposition_deadline(date(2026, 11, 24)) == date(2026, 12, 24)
+
+
+@pytest.mark.parametrize("key,sec8_open,sec8_close,grace,ren_open,ren_close", [
+    ("corvus",        "2030-08-19", "2031-08-19", "2032-02-19", "2034-08-19", "2035-08-19"),
+    ("corvus_effect", "2030-08-19", "2031-08-19", "2032-02-19", "2034-08-19", "2035-08-19"),
+    ("corvus_logo",   "2030-09-02", "2031-09-02", "2032-03-02", "2034-09-02", "2035-09-02"),
+    ("corvus_roost",  "2030-09-23", "2031-09-23", "2032-03-23", "2034-09-23", "2035-09-23"),
+])
+def test_maintenance_deadlines_match_spec_table(key, sec8_open, sec8_close, grace, ren_open, ren_close):
+    d = registrations.maintenance_deadlines(MARKS[key]["registered_on"])
+    assert (str(d.sec8_opens), str(d.sec8_closes), str(d.sec8_grace_ends), str(d.renewal_opens), str(d.renewal_closes)) == \
+        (sec8_open, sec8_close, grace, ren_open, ren_close)
+
+
+def test_reminders():
+    assert registrations.maintenance_reminders(MARKS, date(2026, 12, 1)) == []
+    r = registrations.maintenance_reminders(MARKS, date(2030, 8, 20))
+    assert len(r) == 2 and all("Section 8 declaration" in x for x in r)
+
+
+def test_registration_numbers_match_certificates():
+    assert {k: (m["reg_no"], m["serial_no"]) for k, m in MARKS.items() if m["reg_no"]} == {
+        "corvus": ("7905313", "98895483"), "corvus_effect": ("7905977", "98900335"),
+        "corvus_logo": ("7930114", "98931522"), "corvus_roost": ("7958029", "98967027")}
+
+
+# --- triage overrides (spec 7, 2c, 2d, 4.6) ------------------------------------------------------
+
+def _tr(tier, sim="medium", rel="medium", conf=0.9):
+    return TriageResult(tier, sim, rel, [], "none", "r", conf, "m")
+
+
+def _info(key, scope):
+    return {"matches": [{"mark_key": key, "reason": "t", "scope": scope, "classes": []}], "best_scope": scope}
+
+
+def test_low_confidence_bumps_clear():
+    r = apply_overrides(_tr("clear", conf=0.4), {"source": "web", "mark_text": "x"}, {})
+    assert r.tier == "watch" and "low_confidence" in r.overrides
+
+
+def test_published_primary_escalates():
+    hit = {"source": "uspto", "mark_text": "KORVUS", "event_type": "published"}
+    assert apply_overrides(_tr("clear"), hit, _info("corvus", "primary")).tier == "escalate"
+    assert apply_overrides(_tr("clear"), hit, _info("corvus", "related")).tier == "watch"
+
+
+def test_related_class_capped_unless_high_similarity():
+    hit = {"source": "uspto", "mark_text": "CORVUS SPA", "event_type": "new_filing"}
+    assert apply_overrides(_tr("escalate"), hit, _info("corvus", "related")).tier == "watch"
+    assert apply_overrides(_tr("escalate", sim="high"), hit, _info("corvus", "related")).tier == "escalate"
+
+
+def test_muninn_primary_always_escalates():
+    hit = {"source": "uspto", "mark_text": "MUNINN", "event_type": "new_filing"}
+    r = apply_overrides(_tr("clear"), hit, _info("muninn", "primary"))
+    assert r.tier == "escalate" and "muninn" in r.affected_marks
+
+
+def test_corvus_podcast_floor():
+    hit = {"source": "web", "mark_text": "Corvus Talks Podcast", "raw": {}}
+    assert apply_overrides(_tr("clear"), hit, {}).tier == "watch"

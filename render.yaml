@@ -1,0 +1,45 @@
+services:
+  # Corvus Trademark Watch - weekly. Spec: TRADEMARK_WATCH_SPEC.md.
+  # One cron runs every component: own-registration status + maintenance deadlines (5b),
+  # USPTO daily-applications feed backfilled over the last USPTO_BACKFILL_DAYS (phase 1),
+  # web + social search (phase 2), LLM triage of new candidates (7), delivery + proof of run (9).
+  # Mondays 09:15 UTC = 4:15 AM EST / 5:15 AM EDT (Render cron is UTC, no DST), so results land
+  # before the weekday morning brief window (09:00-14:45 UTC polling, sends 5-9 AM ET).
+  - type: cron
+    name: corvus-tm-watch-weekly
+    env: python
+    plan: starter        # confirm against peak RSS logged by the first real run (see README)
+    schedule: "15 9 * * 1"
+    buildCommand: pip install -r requirements.txt
+    startCommand: python -m tm_watch weekly
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.7"
+      # Shared corvus_logs Postgres. tm_watch tables live in schema tm_watch (created on first run).
+      - key: CORVUS_LOGS_DB_URL
+        sync: false
+      # Context DB (optional): publishes the `trademark_watch` scope. Same group weekly-review-prep uses.
+      - fromGroup: corvus_db
+      - key: USPTO_ODP_API_KEY
+        sync: false
+      - key: USPTO_TSDR_API_KEY     # optional; falls back to USPTO_ODP_API_KEY
+        sync: false
+      - key: SEARCH_PROVIDER
+        value: brave
+      - key: SEARCH_API_KEY
+        sync: false
+      - key: SEARCH_MAX_QUERIES
+        value: "60"
+      - key: ANTHROPIC_API_KEY
+        sync: false
+      - key: TRIAGE_MODEL
+        value: claude-opus-5-5
+      - key: TRIAGE_EFFORT
+        value: medium
+      - key: ALERT_EMAIL_TO
+        value: scott@corvussolutions.co
+      # Gmail API authorized-user token (JSON or base64 JSON) with gmail.send; reuse Muninn's.
+      - key: TOKEN_JSON
+        sync: false
+      - key: DRY_RUN            # set "false" after the first dry run has been reviewed
+        value: "true"

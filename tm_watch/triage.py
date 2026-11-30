@@ -1,0 +1,208 @@
+"""Triage (spec section 7): Anthropic API on pre-filtered candidates, then deterministic overrides."""
+from __future__ import annotations
+
+import json
+import logging
+from dataclasses import dataclass, field
+from typing import Any
+
+import anthropic
+
+from . import seed
+from .prefilter import normalize
+
+log = logging.getLogger(__name__)
+
+TIERS = ("clear", "watch", "escalate")
+LEVELS = ("low", "medium", "high")
+
+SCHEMA = {
+    "type": "object",
+    "properties": {
+        "tier": {"type": "string", "enum": list(TIERS)},
+        "mark_similarity": {"type": "string", "enum": list(LEVELS)},
+        "services_relatedness": {"type": "string", "enum": list(LEVELS)},
+        "affected_marks": {"type": "array", "items": {"type": "string",
+                           "enum": ["corvus", "corvus_effect", "corvus_logo", "corvus_roost", "muninn"]}},
+        "scope_touched": {"type": "string", "enum": ["registered", "adjacent", "business", "unregistered", "none"]},
+        "reason": {"type": "string"},
+        "confidence": {"type": "number"},
+    },
+    "required": ["tier", "mark_similarity", "services_relatedness", "affected_marks", "scope_touched",
+                 "reason", "confidence"],
+    "additionalProperties": False,
+}
+
+PODCAST_WORDS = ("PODCAST", "PODCASTS", "SHOW", "EPISODE", "AUDIO")
+
+
+def _marks_block(marks: dict[str, dict]) -> str:
+    lines = []
+    for m in marks.values():
+        if m["status"] == "registered":
+            lines.append(
+                f"- {m['key']}: \"{m['display_name']}\" ({m['type'].replace('_', ' ')}), Reg. No. {m['reg_no']}, "
+                f"registered {m['registered_on']}, Class 41 only. Registered services: {m['goods_services_registered']}"
+                + (f" Design: {m['design_description']}" if m.get("design_description") else "")
+                + f" Adjacent watch scope: {m['watch_scope_text']}"
+            )
+        else:
+            lines.append(f"- {m['key']}: \"{m['display_name']}\" UNREGISTERED. {m['watch_scope_text']}")
+    return "\n".join(lines)
+
+
+def build_system_prompt(marks: dict[str, dict]) -> str:
+    classes = "\n".join(f"- {c}: {n}" for c, n in seed.CLASS_NOTES.items())
+    return f"""You screen possible trademark conflicts for {seed.OWNER_NAME}, a Georgia LLC. You produce a
+screening note that an attorney will review. It is not a legal opinion and must not read like one.
+
+Our marks:
+{_marks_block(marks)}
+
+Business today: the company is productizing Muninn, an AI chief of staff SaaS for independent professionals;
+the coaching/consulting offer is frozen. Classes that matter beyond the registrations:
+{classes}
+
+Rubric (simplified likelihood-of-confusion factors):
+- Similarity of the marks in sight, sound and meaning to any of our marks. A leading "The" is ignored.
+- Relatedness of the goods/services to our registered services, the adjacent watch scope, and the business classes.
+- Overlap in customers and channels: coaching, consulting, leadership, personal development, podcasts, courses
+  for business owners and professionals; AI/SaaS productivity tools for independents (for Muninn and Class 042/009/035).
+
+Tiers:
+- escalate: high similarity AND related services, or any USPTO filing published for opposition in a primary class.
+- watch: one factor high and the other medium; or a new use in an adjacent class.
+- clear: unrelated industry, or only a shared dictionary word (corvus is the Latin genus for crows/ravens;
+  Muninn and Huginn are Norse mythology names, used widely in games and fiction).
+
+scope_touched: "registered" if the hit overlaps our registered Class 41 services; "adjacent" if it touches the
+wider watch scope (41/44/45 coaching, wellness, personal growth); "business" if it touches 042/009/035
+(what the business does now but is not registered); "unregistered" if it only concerns Muninn; "none" otherwise.
+
+affected_marks: which of our mark keys it could conflict with (empty if clear and unrelated).
+reason: one or two plain-English sentences an attorney can scan. confidence: 0.0 to 1.0."""
+
+
+def build_user_prompt(hit: dict[str, Any], prefilter_info: dict[str, Any]) -> str:
+    fields = {
+        "source": hit["source"],
+        "mark_or_title": hit.get("mark_text"),
+        "owner": hit.get("owner"),
+        "url": hit.get("url"),
+        "classes": hit.get("classes"),
+        "goods_services": (hit.get("goods_services") or "")[:4000],
+        "design_codes": hit.get("design_codes"),
+        "uspto_status_code": hit.get("status"),
+        "uspto_event": hit.get("event_type"),
+        "publication_date": hit.get("publication_date"),
+        "snippet": (hit.get("raw") or {}).get("snippet"),
+        "prefilter_matches": prefilter_info.get("matches"),
+        "class_weight": prefilter_info.get("best_scope"),
+    }
+    return "Screen this hit:\n" + json.dumps({k: v for k, v in fields.items() if v}, default=str, indent=2)
+
+
+@dataclass
+class TriageResult:
+    tier: str
+    mark_similarity: str
+    services_relatedness: str
+    affected_marks: list[str]
+    scope_touched: str
+    reason: str
+    confidence: float
+    model: str
+    overrides: list[str] = field(default_factory=list)
+
+
+def _bump(tier: str, floor: str) -> str:
+    return tier if TIERS.index(tier) >= TIERS.index(floor) else floor
+
+
+def apply_overrides(res: TriageResult, hit: dict[str, Any], prefilter_info: dict[str, Any]) -> TriageResult:
+    """Deterministic rules from the spec. Applied after the model so they cannot be argued away."""
+    matches = prefilter_info.get("matches") or []
+    scope = prefilter_info.get("best_scope")
+    primary_keys = {m["mark_key"] for m in matches if m["scope"] == "primary"}
+    mark_norm = normalize(hit.get("mark_text"))
+
+    # Related-class hits top out at watch unless the mark is near-identical (spec 2c).
+    if hit["source"] == "uspto" and scope == "related" and res.tier == "escalate" and res.mark_similarity != "high":
+        res.tier = "watch"
+        res.overrides.append("related_class_cap")
+
+    # Low confidence bumps clear to watch (spec 7).
+    if res.tier == "clear" and res.confidence < 0.6:
+        res.tier = "watch"
+        res.overrides.append("low_confidence")
+
+    # CORVUS-formative podcast names are at least watch (spec 2, podcast coverage).
+    if "CORVUS" in mark_norm.split() or any(t.startswith("CORV") for t in mark_norm.split()):
+        text = normalize(f"{hit.get('mark_text')} {hit.get('goods_services') or ''} {(hit.get('raw') or {}).get('snippet') or ''}")
+        if any(w in text.split() for w in PODCAST_WORDS):
+            new = _bump(res.tier, "watch")
+            if new != res.tier:
+                res.tier = new
+                res.overrides.append("corvus_podcast_floor")
+
+    # Opposition window (spec 4.6): published -> at least watch; primary class -> escalate.
+    if hit["source"] == "uspto" and hit.get("event_type") == "published":
+        floor = "escalate" if primary_keys else "watch"
+        new = _bump(res.tier, floor)
+        if new != res.tier:
+            res.tier = new
+            res.overrides.append(f"opposition_{floor}")
+
+    # MUNINN/HUGINN USPTO filing in 009/035/042 always escalates (spec 2d).
+    if hit["source"] == "uspto" and "muninn" in primary_keys and res.tier != "escalate":
+        res.tier = "escalate"
+        res.overrides.append("muninn_primary_class")
+        if "muninn" not in res.affected_marks:
+            res.affected_marks.append("muninn")
+    return res
+
+
+class Triager:
+    def __init__(self, api_key: str, model: str, marks: dict[str, dict], effort: str = "medium",
+                 fallbacks: bool = True):
+        self.client = anthropic.Anthropic(api_key=api_key, max_retries=5)
+        self.model = model
+        self.effort = effort
+        self.fallbacks = fallbacks
+        self.system = build_system_prompt(marks)
+
+    def _call(self, user: str):
+        kwargs: dict[str, Any] = dict(
+            model=self.model,
+            max_tokens=4096,
+            system=[{"type": "text", "text": self.system, "cache_control": {"type": "ephemeral"}}],
+            messages=[{"role": "user", "content": user}],
+            output_config={"effort": self.effort, "format": {"type": "json_schema", "schema": SCHEMA}},
+        )
+        if self.fallbacks:
+            # Server-side refusal fallback: a declined screening is re-run on a fallback model in the same call.
+            try:
+                return self.client.beta.messages.create(betas=["server-side-fallback-2026-07-01"],
+                                                        fallbacks="default", **kwargs)
+            except anthropic.BadRequestError as e:
+                log.warning("Refusal fallback rejected for model %s (%s); continuing without it.", self.model, e)
+                self.fallbacks = False
+        return self.client.messages.create(**kwargs)
+
+    def triage(self, hit: dict[str, Any], prefilter_info: dict[str, Any]) -> TriageResult:
+        resp = self._call(build_user_prompt(hit, prefilter_info))
+        if resp.stop_reason == "refusal":
+            res = TriageResult("watch", "medium", "medium", [], "none",
+                               "Model declined to screen this hit; review manually.", 0.0, resp.model,
+                               ["refusal_to_watch"])
+            return apply_overrides(res, hit, prefilter_info)
+        text = next(b.text for b in resp.content if b.type == "text")
+        data = json.loads(text)
+        res = TriageResult(
+            tier=data["tier"], mark_similarity=data["mark_similarity"],
+            services_relatedness=data["services_relatedness"],
+            affected_marks=list(dict.fromkeys(data.get("affected_marks") or [])),
+            scope_touched=data.get("scope_touched") or "none", reason=data["reason"].strip(),
+            confidence=max(0.0, min(1.0, float(data.get("confidence") or 0.0))), model=resp.model,
+        )
+        return apply_overrides(res, hit, prefilter_info)

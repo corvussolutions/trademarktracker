@@ -1,0 +1,185 @@
+"""Delivery and proof of run (spec section 9).
+
+Every run writes:
+  1. tm_watch.runs rows (one per component) - read by the tm_watch.brief_status view, which also
+     computes dead-run warnings so a job that never starts is still visible.
+  2. A muninn_observability_signals row (behavior_type='cron_job'), the existing path Muninn uses
+     to prove a cron ran.
+  3. Optionally, a new version of the Context DB scope `trademark_watch` (if CORVUS_CONTEXT_DB_URL
+     is set and the scope exists; see sql/add_trademark_watch_scope.sql).
+Escalations additionally send one email via the Gmail API (Muninn's TOKEN_JSON credentials).
+"""
+from __future__ import annotations
+
+import base64
+import hashlib
+import html
+import json
+import logging
+from email.mime.multipart import MIMEMultipart
+from email.mime.text import MIMEText
+from typing import Any
+
+import psycopg2
+
+from .uspto import TSDR_LINK
+
+log = logging.getLogger(__name__)
+
+EMAIL_SUBJECT = "Trademark watch: needs attorney review"
+
+
+# ---------------------------------------------------------------------------- observability
+
+def log_observability(conn, status: str, summary: str, context: dict[str, Any], error: str | None, ms: int) -> None:
+    obs_status = {"ok": "success", "failed": "failure"}.get(status, status)
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                """INSERT INTO muninn_observability_signals
+                   (behavior_type, behavior_name, signal_status, context, error_message, execution_time_ms, trigger_type)
+                   VALUES ('cron_job', 'tm_watch_weekly', %s, %s, %s, %s, 'automatic')""",
+                (obs_status, json.dumps(dict(context, summary=summary), default=str), error, ms),
+            )
+        conn.commit()
+    except psycopg2.Error as e:
+        conn.rollback()
+        log.warning("Could not write muninn_observability_signals (%s); tm_watch.runs still records the run.", e)
+
+
+# ---------------------------------------------------------------------------- context DB
+
+def write_context_scope(context_db_url: str, scope: str, content: str) -> bool:
+    """Mirror of corvus-context-service updateContext(): new active version for scope+format 'full'."""
+    try:
+        conn = psycopg2.connect(context_db_url)
+    except psycopg2.Error as e:
+        log.warning("Context DB connect failed: %s", e)
+        return False
+    try:
+        with conn.cursor() as cur:
+            cur.execute("SELECT id FROM context_scopes WHERE scope_key = %s", (scope,))
+            row = cur.fetchone()
+            if not row:
+                log.warning("Context scope %r does not exist; skipping. Apply sql/add_trademark_watch_scope.sql to enable.", scope)
+                return False
+            scope_id = row[0]
+            cur.execute("SELECT COALESCE(MAX(version), 0) FROM context_content WHERE scope_id = %s", (scope_id,))
+            version = cur.fetchone()[0] + 1
+            cur.execute("UPDATE context_content SET is_active = FALSE WHERE scope_id = %s AND format = 'full' AND is_active",
+                        (scope_id,))
+            cur.execute(
+                """INSERT INTO context_content (scope_id, version, content, content_hash, is_active, format, published_at, created_by)
+                   VALUES (%s, %s, %s, %s, TRUE, 'full', NOW(), 'tm-watch')""",
+                (scope_id, version, content, hashlib.sha256(content.encode()).hexdigest()),
+            )
+            cur.execute("UPDATE context_scopes SET updated_at = NOW() WHERE id = %s", (scope_id,))
+        conn.commit()
+        return True
+    except psycopg2.Error as e:
+        conn.rollback()
+        log.warning("Context DB write failed: %s", e)
+        return False
+    finally:
+        conn.close()
+
+
+def build_context_markdown(conn, summaries: list[str], reminders: list[str]) -> str:
+    with conn.cursor() as cur:
+        cur.execute("SELECT job, dead_run_warning FROM tm_watch.brief_status WHERE dead_run_warning IS NOT NULL")
+        warnings = [r["dead_run_warning"] for r in cur.fetchall()]
+        cur.execute(
+            """SELECT h.id, h.source, h.mark_text, h.owner, h.url, h.external_id, h.classes, h.action_deadline,
+                      t.tier, t.reason, t.affected_marks, t.created_at
+               FROM tm_watch.hits h
+               JOIN LATERAL (SELECT * FROM tm_watch.triage WHERE hit_id = h.id ORDER BY created_at DESC LIMIT 1) t ON TRUE
+               WHERE t.tier IN ('escalate', 'watch') AND t.created_at > NOW() - INTERVAL '90 days'
+                 AND NOT EXISTS (SELECT 1 FROM tm_watch.dispositions d WHERE d.hit_id = h.id
+                                 AND d.decision IN ('known', 'noise', 'resolved') AND d.decided_at >= t.created_at)
+               ORDER BY (t.tier = 'escalate') DESC, h.action_deadline NULLS LAST, t.created_at DESC LIMIT 40"""
+        )
+        open_items = cur.fetchall()
+    lines = ["# Trademark watch", ""]
+    if warnings:
+        lines += ["## Warnings", *[f"- {w}" for w in warnings], ""]
+    lines += ["## Latest run", *[f"- {s}" for s in summaries], ""]
+    if reminders:
+        lines += ["## Maintenance deadlines", *[f"- {r}" for r in reminders], ""]
+    lines.append("## Open items (escalate / watch, last 90 days)")
+    if not open_items:
+        lines.append("- none")
+    for r in open_items:
+        ref = r["url"] or (TSDR_LINK.format(serial=r["external_id"]) if r["source"] == "uspto" else r["external_id"])
+        dl = f" Opposition deadline {r['action_deadline']}." if r["action_deadline"] else ""
+        lines.append(f"- [{r['tier'].upper()}] #{r['id']} {r['mark_text']} ({r['owner'] or r['source']}; "
+                     f"classes {', '.join(r['classes']) or 'n/a'}; affects {', '.join(r['affected_marks']) or 'n/a'}). "
+                     f"{r['reason']}{dl} {ref}")
+    lines += ["", "Screening notes only, not legal advice. Dispose with: python -m tm_watch dispose <id> <known|noise|watch|sent_to_attorney|resolved> \"note\""]
+    return "\n".join(lines)
+
+
+# ---------------------------------------------------------------------------- email
+
+def _gmail_service(token_json: str):
+    from google.auth.transport.requests import Request
+    from google.oauth2.credentials import Credentials
+    from googleapiclient.discovery import build
+
+    raw = token_json.strip()
+    if not raw.startswith("{"):
+        raw = base64.b64decode(raw).decode()
+    creds = Credentials.from_authorized_user_info(json.loads(raw))
+    if not creds.valid and creds.refresh_token:
+        creds.refresh(Request())
+    return build("gmail", "v1", credentials=creds, cache_discovery=False)
+
+
+def format_escalation_email(items: list[dict], registration_changes: list[dict], marks: dict[str, dict]) -> tuple[str, str]:
+    """Attorney-ready body: mark, serial/URL, owner, classes, goods/services, our mark, reason, deadline, TSDR."""
+    parts_txt, parts_html = [], []
+    intro = ("Automated trademark screening found the items below. These are screening notes for attorney review, "
+             "not legal conclusions. Forward to counsel if you agree.")
+    parts_txt.append(intro)
+    parts_html.append(f"<p>{html.escape(intro)}</p>")
+    for c in registration_changes:
+        t = (f"OUR REGISTRATION CHANGED: {c['display_name']} (Reg. {c['reg_no']}): status {c.get('old_status')} -> "
+             f"{c.get('status_text')} ({c.get('status_code')}, {c.get('status_date')}). Latest event: {c.get('last_event')}. "
+             f"https://tsdr.uspto.gov/#caseNumber={c['reg_no']}&caseType=US_REGISTRATION_NO&searchType=statusSearch")
+        parts_txt.append(t)
+        parts_html.append(f"<p><b>{html.escape(t)}</b></p>")
+    for i, h in enumerate(items, 1):
+        ours = ", ".join(marks[k]["display_name"] + (f" (Reg. {marks[k]['reg_no']})" if marks[k].get("reg_no") else "")
+                         for k in (h.get("affected_marks") or []) if k in marks) or "n/a"
+        rows = [
+            ("Mark / name", h.get("mark_text")),
+            ("Source", h["source"].upper()),
+            ("Serial / URL", h["external_id"] if h["source"] == "uspto" else h.get("url")),
+            ("Owner / applicant", h.get("owner")),
+            ("Classes", ", ".join(h.get("classes") or []) or "n/a"),
+            ("Goods / services", (h.get("goods_services") or "")[:1500] or None),
+            ("Status / event", f"{h.get('status') or ''} {h.get('event_type') or ''}".strip() or None),
+            ("May conflict with", ours),
+            ("Scope touched", h.get("scope_touched")),
+            ("Triage reason", h.get("reason")),
+            ("Opposition deadline (base 30 days)", h.get("action_deadline")),
+            ("TSDR", TSDR_LINK.format(serial=h["external_id"]) if h["source"] == "uspto" else None),
+            ("Tracker id", f"#{h['id']}"),
+        ]
+        rows = [(k, v) for k, v in rows if v]
+        parts_txt.append(f"\n{i}. " + "\n   ".join(f"{k}: {v}" for k, v in rows))
+        parts_html.append(f"<h3>{i}. {html.escape(str(h.get('mark_text')))}</h3><table>"
+                          + "".join(f"<tr><td style='padding-right:12px;vertical-align:top'><b>{html.escape(k)}</b></td>"
+                                    f"<td>{html.escape(str(v)).replace(chr(10), '<br>')}</td></tr>" for k, v in rows)
+                          + "</table>")
+    return "\n".join(parts_txt), "\n".join(parts_html)
+
+
+def send_email(token_json: str, to: str, subject: str, text: str, html_body: str) -> None:
+    msg = MIMEMultipart("alternative")
+    msg["To"] = to
+    msg["From"] = to
+    msg["Subject"] = subject
+    msg.attach(MIMEText(text, "plain"))
+    msg.attach(MIMEText(html_body, "html"))
+    raw = base64.urlsafe_b64encode(msg.as_bytes()).decode()
+    _gmail_service(token_json).users().messages().send(userId="me", body={"raw": raw}).execute()
