@@ -378,3 +378,53 @@ def weekly(components: tuple[str, ...] = ("registrations", "uspto", "web")) -> i
     log.info("Weekly trademark watch finished: %s in %.1fs", worst, ms / 1000)
     # Non-zero exit surfaces a failed cron in Render's dashboard.
     return 0 if worst != "failed" else 1
+
+
+# ---------------------------------------------------------------------------- rescreen
+
+def rescreen(conn, apply: bool) -> dict[str, int]:
+    """Re-run the current USPTO pre-filter over stored hits after a rule change.
+
+    Hits that no longer pass get a 'noise' disposition (kept for the record, never re-triaged unless a newer
+    USPTO event arrives). Hits that still pass get their pre-filter details refreshed, and those last triaged
+    escalate/watch get a 'rescreen' event so the next run re-triages them under the new rules. The events
+    belong to a baseline run, so re-triage never sends email."""
+    db.migrate(conn)
+    db.seed_all(conn)
+    marks = db.load_watch_config(conn)["marks"]
+    counts = {"checked": 0, "dropped": 0, "kept": 0, "retriage": 0}
+    with conn.cursor() as cur:
+        run_id = store.start_run(cur, "tm-rescreen", baseline=True, dry_run=not apply)
+        cur.execute("""SELECT h.id, h.raw,
+                              (SELECT tier FROM tm_watch.triage t WHERE t.hit_id = h.id ORDER BY created_at DESC LIMIT 1) tier,
+                              (SELECT decision FROM tm_watch.dispositions d WHERE d.hit_id = h.id AND decision <> 'note'
+                               ORDER BY decided_at DESC LIMIT 1) decision
+                       FROM tm_watch.hits h WHERE h.source = 'uspto'""")
+        rows = cur.fetchall()
+        for r in rows:
+            counts["checked"] += 1
+            raw = dict(r["raw"] or {})
+            fr = evaluate_uspto(raw, marks)
+            if not fr.keep:
+                counts["dropped"] += 1
+                if r["decision"] != "noise":
+                    store.add_disposition(cur, r["id"], "noise",
+                                          f"rescreen: no longer passes the pre-filter ({fr.drop_reason})", "tm-watch")
+                continue
+            counts["kept"] += 1
+            raw["prefilter"] = _prefilter_info(fr)
+            cur.execute("UPDATE tm_watch.hits SET raw = %s, matched_marks = %s WHERE id = %s",
+                        (db.jsonb(raw), fr.mark_keys, r["id"]))
+            if r["tier"] in ("escalate", "watch"):
+                counts["retriage"] += 1
+                store.add_event(cur, r["id"], run_id, "rescreen", "pre-filter rules changed")
+        summary = (f"Rescreen: {counts['checked']} USPTO hits checked, {counts['dropped']} no longer match (noise), "
+                   f"{counts['kept']} still match, {counts['retriage']} queued for re-triage.")
+        store.finish_run(cur, run_id, status="ok", summary=summary, items_scanned=counts["checked"],
+                         candidates=counts["kept"], new_hits=0)
+    if apply:
+        conn.commit()
+    else:
+        conn.rollback()
+    log.info("%s%s", "" if apply else "DRY RUN (nothing saved): ", summary)
+    return counts

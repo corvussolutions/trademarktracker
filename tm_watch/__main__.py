@@ -5,6 +5,7 @@
   python -m tm_watch brief                                     # print brief status + open items
   python -m tm_watch dispose <hit_id> <decision> ["note"]      # known|noise|watch|sent_to_attorney|resolved|note
   python -m tm_watch parse-file <daily.zip> [--limit N]        # parse a local USPTO file, report candidates + peak memory
+  python -m tm_watch rescreen [--apply]                        # re-run the pre-filter over stored hits after a rule change
 """
 from __future__ import annotations
 
@@ -30,6 +31,8 @@ def main(argv: list[str] | None = None) -> int:
     d.add_argument("hit_id", type=int)
     d.add_argument("decision", choices=["known", "noise", "watch", "sent_to_attorney", "resolved", "note"])
     d.add_argument("note", nargs="?", default=None)
+    rs = sub.add_parser("rescreen")
+    rs.add_argument("--apply", action="store_true", help="save the changes (default: report only)")
     pf = sub.add_parser("parse-file")
     pf.add_argument("path")
     pf.add_argument("--limit", type=int, default=0)
@@ -48,6 +51,8 @@ def main(argv: list[str] | None = None) -> int:
             db.migrate(conn)
             db.seed_all(conn)
             print("tm_watch schema migrated and seeded.")
+        elif a.cmd == "rescreen":
+            jobs.rescreen(conn, a.apply)
         elif a.cmd == "dispose":
             with conn.cursor() as cur:
                 store.add_disposition(cur, a.hit_id, a.decision, a.note)

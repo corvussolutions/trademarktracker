@@ -194,3 +194,24 @@ def test_triage_cap_prefers_live_events_over_baseline_backlog(env, monkeypatch):
     assert jobs.weekly() == 0
     latest = q("SELECT hit_id FROM tm_watch.triage ORDER BY created_at DESC, id DESC LIMIT 1")[0]
     assert latest["hit_id"] == untriaged["id"]
+
+
+def test_rescreen_marks_dropped_hits_noise_and_requeues_kept(env):
+    from tm_watch import db, jobs
+    assert jobs.weekly() == 0
+    # Simulate a hit kept under an older, looser rule: an eagle-only design code.
+    q("UPDATE tm_watch.hits SET raw = jsonb_set(raw, '{design_codes}', '[\"031501\"]') WHERE external_id = '99444444'")
+    q("INSERT INTO tm_watch.watch_terms (mark_key, term, kind) VALUES ('corvus_logo', '03.15', 'design_code')")
+    with db.connect(TEST_DB) as conn:
+        c = jobs.rescreen(conn, apply=False)
+    assert c["dropped"] == 1 and not q("SELECT 1 FROM tm_watch.dispositions WHERE note LIKE 'rescreen%%'")
+    with db.connect(TEST_DB) as conn:
+        c = jobs.rescreen(conn, apply=True)
+    assert c == {"checked": 3, "dropped": 1, "kept": 2, "retriage": 2}   # KORVUS + MUNINN escalated earlier
+    assert not q("SELECT 1 FROM tm_watch.watch_terms WHERE term = '03.15'")   # stale code removed by seed sync
+    noise = q("SELECT h.external_id FROM tm_watch.dispositions d JOIN tm_watch.hits h ON h.id = d.hit_id "
+              "WHERE d.note LIKE 'rescreen%%'")
+    assert [n["external_id"] for n in noise] == ["99444444"]
+    calls = env["triage_calls"]
+    assert jobs.weekly() == 0
+    assert env["triage_calls"] == calls + 2 and env["emails"] == []      # re-triaged, baseline: no email

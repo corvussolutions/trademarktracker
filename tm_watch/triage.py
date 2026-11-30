@@ -71,7 +71,8 @@ Rubric (simplified likelihood-of-confusion factors):
   for business owners and professionals; AI/SaaS productivity tools for independents (for Muninn and Class 042/009/035).
 
 Tiers:
-- escalate: high similarity AND related services, or any USPTO filing published for opposition in a primary class.
+- escalate: high similarity AND related services. Do not escalate only because a filing is or was published
+  for opposition; the system applies its own opposition-window floor afterwards. Judge the marks themselves.
 - watch: one factor high and the other medium; or a new use in an adjacent class.
 - clear: unrelated industry, or only a shared dictionary word (corvus is the Latin genus for crows/ravens;
   Muninn and Huginn are Norse mythology names, used widely in games and fiction).
@@ -171,9 +172,13 @@ def apply_overrides(res: TriageResult, hit: dict[str, Any], prefilter_info: dict
                 res.tier = new
                 res.overrides.append("corvus_podcast_floor")
 
-    # Opposition window (spec 4.6): published -> at least watch; primary class -> escalate.
+    # Opposition window (spec 4.6), only for filings published in this run's files (event_type 'published'):
+    # at least watch; escalate when a word or sound-alike match is in a primary class. A design-code-only
+    # match gets the watch floor, so the model's own similarity call decides whether it escalates.
     if hit["source"] == "uspto" and hit.get("event_type") == "published":
-        floor = "escalate" if primary_keys else "watch"
+        word_primary = any(m["scope"] == "primary" and not str(m.get("reason", "")).startswith("design:")
+                           for m in matches)
+        floor = "escalate" if word_primary else "watch"
         new = _bump(res.tier, floor)
         if new != res.tier:
             res.tier = new

@@ -58,7 +58,7 @@ def migrate(conn) -> None:
 
 
 def seed_all(conn) -> None:
-    """Idempotent: upserts marks/terms/entities from seed.py. Never deletes rows."""
+    """Idempotent: upserts marks/terms/entities from seed.py. Deletes only design/letter codes no longer in seed.py."""
     with conn.cursor() as cur:
         for m in seed.MARKS:
             cur.execute(
@@ -80,6 +80,11 @@ def seed_all(conn) -> None:
                 """,
                 m,
             )
+            # Design and letter codes follow seed.py exactly (codes removed there are removed here);
+            # terms are add-only so terms added directly in the DB survive.
+            cur.execute("DELETE FROM tm_watch.watch_terms WHERE mark_key = %s AND kind IN ('design_code', 'letter_code') "
+                        "AND NOT (term = ANY(%s))",
+                        (m["key"], list(m.get("design_codes", [])) + list(m.get("letter_codes", []))))
             rows = [(m["key"], t, "term") for t in m.get("terms", [])]
             rows += [(m["key"], c, "design_code") for c in m.get("design_codes", [])]
             rows += [(m["key"], c, "letter_code") for c in m.get("letter_codes", [])]

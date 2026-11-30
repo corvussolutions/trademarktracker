@@ -97,7 +97,7 @@ CREATE TABLE IF NOT EXISTS tm_watch.hit_events (
     id          BIGSERIAL PRIMARY KEY,
     hit_id      BIGINT NOT NULL REFERENCES tm_watch.hits(id),
     run_id      BIGINT REFERENCES tm_watch.runs(id),
-    event       TEXT NOT NULL CHECK (event IN ('new', 'status_change', 'republished')),
+    event       TEXT NOT NULL,
     detail      TEXT,
     created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
@@ -179,3 +179,9 @@ SELECT
 FROM jobs j
 LEFT JOIN last_any a ON a.job = j.job
 LEFT JOIN last_ok  o ON o.job = j.job;
+
+-- 'rescreen' (added Dec 2026): re-triage after the pre-filter rules change. Constraint kept separate so it
+-- can be widened on existing databases.
+ALTER TABLE tm_watch.hit_events DROP CONSTRAINT IF EXISTS hit_events_event_check;
+ALTER TABLE tm_watch.hit_events ADD CONSTRAINT hit_events_event_check
+    CHECK (event IN ('new', 'status_change', 'republished', 'rescreen'));

@@ -48,9 +48,11 @@ MARKS = [
         "watch_scope_text": "Sprout scope: logo in 041 (classes, seminars, courses, podcasts). Registered for coaching and podcasts.",
         "classes_primary": ["041", *BUSINESS_PRIMARY], "classes_related": ["045", "038"],
         "terms": [],
-        # Design Search Code 03.15 = Birds. VERIFY against the current USPTO Design Search Code Manual.
-        "design_codes": ["03.15"],
-        "letter_codes": [],  # TODO: stylized letter "R" codes, verify in the Design Search Code Manual
+        # TSDR for Reg. 7930114 lists 03.15.24 (stylized birds), 03.15.25 (crows, ravens, other birds) and
+        # 27.03.03 (animals forming letters). A filing matches on 03.15.25 OR 27.03.03. 03.15.24 alone is left
+        # out: it covers every stylized bird and made up most of the noise in the first run (Nov 2026).
+        "design_codes": ["03.15.25", "27.03.03"],
+        "letter_codes": [],
         "web_term": None,
     },
     {

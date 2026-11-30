@@ -38,7 +38,7 @@ def test_parser_extracts_fields():
     assert k["event_type"] == "new_filing"
     assert r["99555555"]["event_type"] == "published"
     assert r["99555555"]["publication_date"] == date(2026, 11, 24)
-    assert r["99444444"]["design_codes"] == ["031501"]
+    assert r["99444444"]["design_codes"] == ["031525"]
 
 
 # --- pre-filter (spec 12.3) -------------------------------------------------------------------
@@ -63,12 +63,23 @@ def test_bird_design_041_is_logo_candidate():
     assert fr.keep and fr.mark_keys == ["corvus_logo"]
 
 
+def test_design_rule_uses_logo_codes_only():
+    base = {"classes": ["041"], "owner": "X", "mark_text": ""}
+    assert evaluate_uspto(dict(base, design_codes=["031525"]), MARKS).keep          # crows/ravens
+    assert evaluate_uspto(dict(base, design_codes=["270303"]), MARKS).keep          # animal forming a letter
+    for other in (["031501"], ["031524"], ["031519", "031507"]):                    # eagle, stylized, in flight + owl
+        assert not evaluate_uspto(dict(base, design_codes=other), MARKS).keep
+
+
 def test_fuzzy_variants_and_stopwords():
     base = {"classes": ["041"], "owner": "X"}
     assert evaluate_uspto(dict(base, mark_text="KORVAS ACADEMY"), MARKS).keep
     assert evaluate_uspto(dict(base, mark_text="CORVUSS"), MARKS).keep
     assert not evaluate_uspto(dict(base, mark_text="CURVES"), MARKS).keep
     assert not evaluate_uspto(dict(base, mark_text="RAVEN"), MARKS).keep
+    for g in ("GIRAFFES CANT DANCE", "GARFFEASE", "GARVIS", "GRAVAS"):   # Double Metaphone KRFS, but G-words
+        assert not evaluate_uspto(dict(base, mark_text=g), MARKS).keep
+    assert evaluate_uspto(dict(base, mark_text="KORAVIS"), MARKS).keep
 
 
 def test_corvus_any_words_primary_class():
@@ -156,6 +167,16 @@ def test_published_primary_escalates():
     hit = {"source": "uspto", "mark_text": "KORVUS", "event_type": "published"}
     assert apply_overrides(_tr("clear"), hit, _info("corvus", "primary")).tier == "escalate"
     assert apply_overrides(_tr("clear"), hit, _info("corvus", "related")).tier == "watch"
+
+
+def test_published_design_only_gets_watch_floor():
+    hit = {"source": "uspto", "mark_text": "", "event_type": "published"}
+    info = {"matches": [{"mark_key": "corvus_logo", "reason": "design:031525", "scope": "primary", "classes": []}],
+            "best_scope": "primary"}
+    assert apply_overrides(_tr("clear"), hit, info).tier == "watch"
+    assert apply_overrides(_tr("escalate"), hit, info).tier == "escalate"   # the model can still escalate
+    old = dict(hit, event_type="other")                                    # published months ago: no floor
+    assert apply_overrides(_tr("clear"), old, info).tier == "clear"
 
 
 def test_related_class_capped_unless_high_similarity():

@@ -44,7 +44,9 @@ def fuzzy_corvus_token(mark_norm: str) -> str | None:
             continue
         if fuzz.ratio(tok, FUZZY_ANCHOR) / 100.0 >= FUZZY_RATIO:
             return tok
-        if _ANCHOR_DM & {c for c in doublemetaphone(tok) if c}:
+        # Sound-alike only for tokens starting like CORVUS; Double Metaphone also maps G-words
+        # (GIRAFFES, GARVIS, GRAVAS) to KRFS.
+        if tok[0] in "CKQ" and _ANCHOR_DM & {c for c in doublemetaphone(tok) if c}:
             return tok
     return None
 
@@ -115,7 +117,7 @@ def _design_matches(design_codes: Iterable[str], marks: dict[str, dict]) -> list
     codes = [norm_design_code(c) for c in design_codes if c]
     out = []
     for key, m in marks.items():
-        bird = [norm_design_code(c) for c in m.get("design_codes") or []]
+        bird = [norm_design_code(c) for c in m.get("design_codes") or []]   # any one of these codes matches
         letters = [norm_design_code(c) for c in m.get("letter_codes") or []]
         if not bird:
             continue
