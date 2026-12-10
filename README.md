@@ -15,7 +15,7 @@ Registered rights are seeded from the USPTO certificates in this folder (`988954
 3. **USPTO daily feed** (phase 1): lists the ODP daily-application files for the last
    `USPTO_BACKFILL_DAYS` (14), processes the ones not yet in `tm_watch.source_files`, stream-parses each,
    and pre-filters deterministically: owner exclusion, watch terms, fuzzy CORVUS, the logo's design codes
-   (03.15.25 crows/ravens or 27.03.03 animals forming letters, from its TSDR record),
+   (03.15.25 crows/ravens, or 27.03.03 animals forming letters together with a 03.15 bird code; from its TSDR record),
    then class scope. Published-for-opposition hits get `action_deadline = publication + 30 days`.
 4. **Web + social search** (phase 2): 53 Brave queries (budget `SEARCH_MAX_QUERIES` = 60), dedupe by
    canonical URL, drop our own sites, mark seeded known/noise parties.
@@ -23,10 +23,11 @@ Registered rights are seeded from the USPTO certificates in this folder (`988954
    baseline backlog, and the summary says how many are left) goes to Claude (`TRIAGE_MODEL`) for a structured
    `clear | watch | escalate` call. Deterministic overrides are applied afterwards: opposition floor,
    related-class cap, MUNINN in 009/035/042 always escalates, CORVUS podcast floor, and low confidence
-   bumps a clear to watch. A filing published in this run's files gets at least watch, and escalate
-   when a word or sound-alike match is in a primary class.
+   bumps a clear to watch. A word or sound-alike match published in this run's files gets at least watch,
+   and escalate in a primary class; design-only matches get the model's own tier.
 6. **Deliver** (spec 9): `tm_watch.runs` rows per component, a `muninn_observability_signals` row
-   (`tm_watch_weekly`), an optional Context DB scope version, and an email only for new escalations.
+   (`tm_watch_weekly`), an optional Context DB scope version, and one report email every run (escalations
+   first; otherwise "nothing needs action" or "run had problems"). A crash sends "run FAILED".
 
 The first OK run for each source (dry or live) is the **baseline**: everything is recorded and triaged, nothing is
 emailed. Later events on those hits (for example, a status change) do email.
