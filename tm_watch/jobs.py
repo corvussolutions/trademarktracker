@@ -3,6 +3,7 @@ component (own registrations, USPTO feed, web search), triages new candidates, a
 Each component writes its own tm_watch.runs row so one failing source does not hide the others."""
 from __future__ import annotations
 
+import html
 import logging
 import os
 import resource
@@ -281,6 +282,31 @@ def triage_pending(conn, cfg: Config, watch: dict, run_id: int) -> tuple[int, li
 # ---------------------------------------------------------------------------- weekly entrypoint
 
 def weekly(components: tuple[str, ...] = ("registrations", "uspto", "web")) -> int:
+    """Run the weekly job. If it crashes outright (database down, bug), still try to send a failure email,
+    since the normal report never goes out in that case."""
+    try:
+        return _weekly(components)
+    except Exception as e:  # noqa: BLE001
+        log.exception("Weekly trademark watch crashed")
+        _send_crash_email(e)
+        return 1
+
+
+def _send_crash_email(e: Exception) -> None:
+    try:
+        cfg = Config()
+        body = (f"The weekly trademark watch stopped before finishing: {type(e).__name__}: {e}\n\n"
+                "Check the corvus-tm-watch-weekly logs in Render.\n\n" + traceback.format_exc()[-3000:])
+        if cfg.dry_run or not cfg.gmail_token_json:
+            log.error("Crash email not sent (%s).", "DRY_RUN" if cfg.dry_run else "TOKEN_JSON unset")
+            return
+        deliver.send_email(cfg.gmail_token_json, cfg.alert_email_to, deliver.SUBJECT_CRASHED, body,
+                           "<pre>" + html.escape(body) + "</pre>")
+    except Exception:  # noqa: BLE001
+        log.exception("Crash email could not be sent either")
+
+
+def _weekly(components: tuple[str, ...]) -> int:
     cfg = Config()
     cfg.require("database_url")
     t0 = time.monotonic()
@@ -317,8 +343,9 @@ def weekly(components: tuple[str, ...] = ("registrations", "uspto", "web")) -> i
                              error_text="; ".join(triage_errors) or None, items_scanned=n_triaged)
         conn.commit()
 
-        # Escalation email (escalate tier only). An escalation whose triggering event came from a baseline
-        # run is recorded but not emailed; a later event on the same hit (e.g. status change) does email.
+        # One email per run. Escalations lead it; otherwise it says nothing needs action, so silence means the
+        # job did not run. An escalation whose triggering event came from a baseline run is recorded but not
+        # listed; a later event on the same hit (e.g. status change) is.
         reg = next((r for r in results if r.job == "tm-registrations"), None)
         reg_changes = reg.extra.get("changes", []) if reg else []
         reminders = reg.extra.get("reminders", []) if reg else []
@@ -328,36 +355,45 @@ def weekly(components: tuple[str, ...] = ("registrations", "uspto", "web")) -> i
             baseline_runs = {r["id"] for r in cur.fetchall()}
         to_send = [h for h in esc if h["last_event_run"] not in baseline_runs]
         suppressed = [h for h in esc if h["last_event_run"] in baseline_runs]
-        email_note = (f"no email ({len(suppressed)} baseline escalation(s) recorded, not emailed)" if suppressed
-                      else "no email (nothing to escalate)")
-        if to_send or reg_changes:
-            text, html_body = deliver.format_escalation_email(to_send, reg_changes, watch["marks"])
-            if cfg.dry_run:
-                log.info("DRY_RUN: would email %s\n%s", cfg.alert_email_to, text)
-                email_note = f"DRY_RUN: would email {len(to_send) + len(reg_changes)} escalation(s)"
-            elif not cfg.gmail_token_json:
-                email_note = f"EMAIL NOT SENT: TOKEN_JSON unset ({len(to_send) + len(reg_changes)} escalation(s) pending)"
+        problems = [f"{r.job}: {r.status.upper()}: {r.error}" for r in results if r.status != "ok"]
+        if triage_errors:
+            problems.append(f"tm-triage: {len(triage_errors)} error(s): {'; '.join(triage_errors[:3])}")
+        if backlog > cfg.triage_max_per_run:
+            problems.append(f"Triage backlog is {backlog}, more than one run's cap ({cfg.triage_max_per_run}). "
+                            "New hits wait a week or more; raise TRIAGE_MAX_PER_RUN or tighten the pre-filter.")
+        n_esc = len(to_send) + len(reg_changes)
+        esc_note = f"{n_esc} escalation(s)" if n_esc else "no escalations"
+        if suppressed:
+            esc_note += f", {len(suppressed)} baseline escalation(s) recorded, not listed"
+        subject, text, html_body = deliver.format_weekly_report(
+            [r.summary for r in results] + [tsum], to_send, reg_changes, watch["marks"], reminders,
+            tiers.get("watch", 0), problems)
+        if cfg.dry_run:
+            log.info("DRY_RUN: would email %s, subject %r\n%s", cfg.alert_email_to, subject, text)
+            email_note = f"DRY_RUN: would email ({esc_note})"
+        elif not cfg.gmail_token_json:
+            email_note = f"EMAIL NOT SENT: TOKEN_JSON unset ({esc_note})"
+            log.error(email_note)
+        else:
+            try:
+                deliver.send_email(cfg.gmail_token_json, cfg.alert_email_to, subject, text, html_body)
+                with conn.cursor() as cur:
+                    for h in to_send:
+                        store.record_alert(cur, h["id"], triage_run, subject)
+                    if reg_changes and not to_send:
+                        store.record_alert(cur, None, triage_run, subject + " (registration change)")
+                conn.commit()
+                email_note = f"emailed report ({esc_note})"
+            except Exception as e:  # noqa: BLE001
+                email_note = f"EMAIL FAILED: {e}"
                 log.error(email_note)
-            else:
-                try:
-                    deliver.send_email(cfg.gmail_token_json, cfg.alert_email_to, deliver.EMAIL_SUBJECT, text, html_body)
-                    with conn.cursor() as cur:
-                        for h in to_send:
-                            store.record_alert(cur, h["id"], triage_run, deliver.EMAIL_SUBJECT)
-                        if reg_changes and not to_send:
-                            store.record_alert(cur, None, triage_run, deliver.EMAIL_SUBJECT + " (registration change)")
-                    conn.commit()
-                    email_note = f"emailed {len(to_send) + len(reg_changes)} escalation(s)"
-                except Exception as e:  # noqa: BLE001
-                    email_note = f"EMAIL FAILED: {e}"
-                    log.error(email_note)
         if suppressed and not cfg.dry_run:
             with conn.cursor() as cur:
                 for h in suppressed:
                     store.record_alert(cur, h["id"], triage_run, "baseline-suppressed")
             conn.commit()
 
-        summaries = [r.summary for r in results] + [tsum, f"Escalations: {email_note}."]
+        summaries = [r.summary for r in results] + [tsum, f"Email: {email_note}."]
         for line in summaries:
             log.info(line)
         for line in reminders:

@@ -74,6 +74,14 @@ def env(monkeypatch, tmp_path):
     return state
 
 
+CLEAR = "Trademark watch: weekly report, nothing needs action"
+ATTORNEY = "Trademark watch: needs attorney review"
+
+
+def subjects(env):
+    return [e[2] for e in env["emails"]]
+
+
 def q(sql, *args):
     import psycopg2
     import psycopg2.extras
@@ -115,7 +123,8 @@ def test_weekly_baseline_then_live(env):
     assert "https://corvusacademy.example/" in ids and not any("corvussolutions" in i for i in ids)
     pub = next(h for h in hits if h["external_id"] == "99555555")
     assert str(pub["action_deadline"]) == "2026-12-24"
-    assert env["emails"] == []
+    assert subjects(env) == [CLEAR]                              # every run reports; baseline lists nothing
+    assert "Nothing needs attorney review" in env["emails"][0][3]
     assert q("SELECT COUNT(*) n FROM tm_watch.runs WHERE baseline")[0]["n"] == 2
     noise = q("SELECT h.external_id FROM tm_watch.dispositions d JOIN tm_watch.hits h ON h.id = d.hit_id WHERE d.decision = 'noise'")
     assert [r["external_id"] for r in noise] == ["https://corvusinsurance.com/"]
@@ -128,7 +137,7 @@ def test_weekly_baseline_then_live(env):
     assert jobs.weekly() == 0
     assert q("SELECT COUNT(*) n FROM tm_watch.hits WHERE source='uspto'")[0]["n"] == 3
     assert env["triage_calls"] == calls_after_baseline
-    assert env["emails"] == []
+    assert subjects(env) == [CLEAR, CLEAR]
 
     # Re-processing the same file (forced) creates no duplicate hits or events.
     q("DELETE FROM tm_watch.source_files")
@@ -142,8 +151,8 @@ def test_weekly_baseline_then_live(env):
     assert jobs.weekly() == 0
     ev = q("SELECT event FROM tm_watch.hit_events e JOIN tm_watch.hits h ON h.id = e.hit_id WHERE h.external_id = '99111111' ORDER BY e.id")
     assert [e["event"] for e in ev] == ["new", "status_change"]
-    assert len(env["emails"]) == 1
-    _, to, subject, text, _ = env["emails"][0]
+    assert subjects(env)[:-1] == [CLEAR] * (len(env["emails"]) - 1)
+    _, to, subject, text, _ = env["emails"][-1]
     assert subject == "Trademark watch: needs attorney review" and "KORVUS COACHING" in text and "tsdr.uspto.gov" in text
     assert "MUNINN" not in text   # baseline escalation, already suppressed
 
@@ -151,10 +160,10 @@ def test_weekly_baseline_then_live(env):
 def test_registration_change_escalates(env):
     from tm_watch import jobs
     assert jobs.weekly(("registrations",)) == 0
-    assert env["emails"] == []
+    assert subjects(env) == [CLEAR]
     env["status"]["7905313"] = "601"
     assert jobs.weekly(("registrations",)) == 0
-    assert len(env["emails"]) == 1 and "OUR REGISTRATION CHANGED" in env["emails"][0][3]
+    assert subjects(env) == [CLEAR, ATTORNEY] and "OUR REGISTRATION CHANGED" in env["emails"][1][3]
 
 
 def test_forced_failure_visible_in_brief(env):
@@ -166,6 +175,17 @@ def test_forced_failure_visible_in_brief(env):
     row = q("SELECT dead_run_warning, last_status FROM tm_watch.brief_status WHERE job = 'tm-uspto'")[0]
     assert row["last_status"] == "failed" and "no OK run" in row["dead_run_warning"]
     assert q("SELECT signal_status FROM muninn_observability_signals")[0]["signal_status"] == "failure"
+    assert subjects(env) == ["Trademark watch: run had problems"] and "forced failure" in env["emails"][0][3]
+
+
+def test_crash_still_sends_failure_email(env, monkeypatch):
+    from tm_watch import db, jobs
+
+    def boom(url):
+        raise RuntimeError("database unreachable")
+    monkeypatch.setattr(db, "connect", boom)
+    assert jobs.weekly() == 1
+    assert subjects(env) == ["Trademark watch: run FAILED"] and "database unreachable" in env["emails"][0][3]
 
 
 def test_dry_run_sends_nothing(env, monkeypatch):
@@ -214,7 +234,7 @@ def test_rescreen_marks_dropped_hits_noise_and_requeues_kept(env):
     assert [n["external_id"] for n in noise] == ["99444444"]
     calls = env["triage_calls"]
     assert jobs.weekly() == 0
-    assert env["triage_calls"] == calls + 2 and env["emails"] == []      # re-triaged, baseline: no email
+    assert env["triage_calls"] == calls + 2 and set(subjects(env)) == {CLEAR}   # re-triaged, baseline: not listed
 
 
 def test_rescreen_never_overwrites_a_human_decision(env):

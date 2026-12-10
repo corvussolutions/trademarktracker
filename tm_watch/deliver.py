@@ -28,6 +28,9 @@ from .uspto import TSDR_LINK
 log = logging.getLogger(__name__)
 
 EMAIL_SUBJECT = "Trademark watch: needs attorney review"
+SUBJECT_PROBLEMS = "Trademark watch: run had problems"
+SUBJECT_ALL_CLEAR = "Trademark watch: weekly report, nothing needs action"
+SUBJECT_CRASHED = "Trademark watch: run FAILED"
 
 
 # ---------------------------------------------------------------------------- observability
@@ -178,6 +181,43 @@ def format_escalation_email(items: list[dict], registration_changes: list[dict],
                                     f"<td>{html.escape(str(v)).replace(chr(10), '<br>')}</td></tr>" for k, v in rows)
                           + "</table>")
     return "\n".join(parts_txt), "\n".join(parts_html)
+
+
+def format_weekly_report(summaries: list[str], items: list[dict], registration_changes: list[dict],
+                         marks: dict[str, dict], reminders: list[str], new_watch: int, problems: list[str]
+                         ) -> tuple[str, str, str]:
+    """The one email every run sends: escalations first (if any), then problems, then the run summary.
+    Returns (subject, text, html)."""
+    if items or registration_changes:
+        subject = EMAIL_SUBJECT
+    elif problems:
+        subject = SUBJECT_PROBLEMS
+    else:
+        subject = SUBJECT_ALL_CLEAR
+    txt, htm = [], []
+    if items or registration_changes:
+        t, h = format_escalation_email(items, registration_changes, marks)
+        txt.append(t)
+        htm.append(h)
+    else:
+        line = "Nothing needs attorney review this week."
+        txt.append(line)
+        htm.append(f"<p><b>{html.escape(line)}</b></p>")
+    if problems:
+        txt += ["", "PROBLEMS"] + [f"- {p}" for p in problems]
+        htm.append("<h3>Problems</h3><ul>" + "".join(f"<li>{html.escape(p)}</li>" for p in problems) + "</ul>")
+    run = list(summaries)
+    if new_watch:
+        run.append(f"{new_watch} new watch item(s): recorded for the monthly review, no action needed.")
+    txt += ["", "THIS RUN"] + [f"- {s}" for s in run]
+    htm.append("<h3>This run</h3><ul>" + "".join(f"<li>{html.escape(s)}</li>" for s in run) + "</ul>")
+    if reminders:
+        txt += ["", "MAINTENANCE DEADLINES"] + [f"- {r}" for r in reminders]
+        htm.append("<h3>Maintenance deadlines</h3><ul>" + "".join(f"<li>{html.escape(r)}</li>" for r in reminders) + "</ul>")
+    foot = "Sent after every weekly run. If a Monday passes without this email, the job did not run."
+    txt += ["", foot]
+    htm.append(f"<p style='color:#666'>{html.escape(foot)}</p>")
+    return subject, "\n".join(txt), "\n".join(htm)
 
 
 def send_email(token_json: str, to: str, subject: str, text: str, html_body: str) -> None:
