@@ -180,6 +180,17 @@ def test_published_design_only_gets_no_floor():
     assert apply_overrides(_tr("clear"), old, info).tier == "clear"
 
 
+def test_published_fuzzy_only_floor_is_watch():
+    hit = {"source": "uspto", "mark_text": "KORAVIS", "event_type": "published"}
+    info = {"matches": [{"mark_key": "corvus", "reason": "fuzzy:KORAVIS", "scope": "primary", "classes": []}],
+            "best_scope": "primary"}
+    assert apply_overrides(_tr("clear"), hit, info).tier == "watch"         # sound-alike: watch, not escalate
+    assert apply_overrides(_tr("escalate"), hit, info).tier == "escalate"   # the model can still escalate
+    both = {"matches": info["matches"] + [{"mark_key": "corvus", "reason": "term:CORVUS", "scope": "primary",
+                                           "classes": []}], "best_scope": "primary"}
+    assert apply_overrides(_tr("clear"), hit, both).tier == "escalate"      # a watch-term match still escalates
+
+
 def test_related_class_capped_unless_high_similarity():
     hit = {"source": "uspto", "mark_text": "CORVUS SPA", "event_type": "new_filing"}
     assert apply_overrides(_tr("escalate"), hit, _info("corvus", "related")).tier == "watch"

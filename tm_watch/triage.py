@@ -175,10 +175,12 @@ def apply_overrides(res: TriageResult, hit: dict[str, Any], prefilter_info: dict
     # Opposition window (spec 4.6), only for filings published in this run's files (event_type 'published')
     # and only for word or sound-alike matches: at least watch, escalate in a primary class. A design-code-only
     # match gets no floor; the model's similarity call decides (in Dec 2026 the floor put 19 unrelated design
-    # marks on the watch list in one run).
+    # marks on the watch list in one run). Only a watch-term match in a primary class gets escalate; a fuzzy
+    # sound-alike gets watch (KORAVIS for chargers and earphones was escalated over the model's "clear").
     word = [m for m in matches if not str(m.get("reason", "")).startswith("design:")]
     if hit["source"] == "uspto" and hit.get("event_type") == "published" and word:
-        floor = "escalate" if any(m["scope"] == "primary" for m in word) else "watch"
+        strong = [m for m in word if not str(m.get("reason", "")).startswith("fuzzy:")]
+        floor = "escalate" if any(m["scope"] == "primary" for m in strong) else "watch"
         new = _bump(res.tier, floor)
         if new != res.tier:
             res.tier = new

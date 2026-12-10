@@ -23,8 +23,8 @@ Registered rights are seeded from the USPTO certificates in this folder (`988954
    baseline backlog, and the summary says how many are left) goes to Claude (`TRIAGE_MODEL`) for a structured
    `clear | watch | escalate` call. Deterministic overrides are applied afterwards: opposition floor,
    related-class cap, MUNINN in 009/035/042 always escalates, CORVUS podcast floor, and low confidence
-   bumps a clear to watch. A word or sound-alike match published in this run's files gets at least watch,
-   and escalate in a primary class; design-only matches get the model's own tier.
+   bumps a clear to watch. A word or sound-alike match published in this run's files gets at least watch;
+   a watch-term match in a primary class gets escalate. Design-only matches get the model's own tier.
 6. **Deliver** (spec 9): `tm_watch.runs` rows per component, a `muninn_observability_signals` row
    (`tm_watch_weekly`), an optional Context DB scope version, and one report email every run (escalations
    first; otherwise "nothing needs action" or "run had problems"). A crash sends "run FAILED".
