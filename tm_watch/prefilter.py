@@ -117,11 +117,17 @@ def _design_matches(design_codes: Iterable[str], marks: dict[str, dict]) -> list
     codes = [norm_design_code(c) for c in design_codes if c]
     out = []
     for key, m in marks.items():
-        bird = [norm_design_code(c) for c in m.get("design_codes") or []]   # any one of these codes matches
+        # Any one entry matches; an entry "A+B" needs every part (each part is a code prefix).
+        combos = [[norm_design_code(x) for x in c.split("+")] for c in m.get("design_codes") or []]
         letters = [norm_design_code(c) for c in m.get("letter_codes") or []]
-        if not bird:
+        if not combos:
             continue
-        hit_bird = next((c for c in codes if any(c.startswith(p) for p in bird)), None)
+        hit_bird = None
+        for parts in combos:
+            found = [next((c for c in codes if c.startswith(p)), None) for p in parts]
+            if all(found):
+                hit_bird = "+".join(found)
+                break
         hit_letter = next((c for c in codes if any(c.startswith(p) for p in letters)), None) if letters else None
         require_both = bool(letters) and m.get("require_both", False)
         if hit_bird and (hit_letter or not require_both):

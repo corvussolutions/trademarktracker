@@ -66,7 +66,8 @@ def test_bird_design_041_is_logo_candidate():
 def test_design_rule_uses_logo_codes_only():
     base = {"classes": ["041"], "owner": "X", "mark_text": ""}
     assert evaluate_uspto(dict(base, design_codes=["031525"]), MARKS).keep          # crows/ravens
-    assert evaluate_uspto(dict(base, design_codes=["270303"]), MARKS).keep          # animal forming a letter
+    assert evaluate_uspto(dict(base, design_codes=["270303", "031501"]), MARKS).keep  # bird forming a letter
+    assert not evaluate_uspto(dict(base, design_codes=["270303"]), MARKS).keep      # letter design, no bird
     for other in (["031501"], ["031524"], ["031519", "031507"]):                    # eagle, stylized, in flight + owl
         assert not evaluate_uspto(dict(base, design_codes=other), MARKS).keep
 
@@ -169,11 +170,11 @@ def test_published_primary_escalates():
     assert apply_overrides(_tr("clear"), hit, _info("corvus", "related")).tier == "watch"
 
 
-def test_published_design_only_gets_watch_floor():
+def test_published_design_only_gets_no_floor():
     hit = {"source": "uspto", "mark_text": "", "event_type": "published"}
     info = {"matches": [{"mark_key": "corvus_logo", "reason": "design:031525", "scope": "primary", "classes": []}],
             "best_scope": "primary"}
-    assert apply_overrides(_tr("clear"), hit, info).tier == "watch"
+    assert apply_overrides(_tr("clear"), hit, info).tier == "clear"         # no floor for design-only
     assert apply_overrides(_tr("escalate"), hit, info).tier == "escalate"   # the model can still escalate
     old = dict(hit, event_type="other")                                    # published months ago: no floor
     assert apply_overrides(_tr("clear"), old, info).tier == "clear"

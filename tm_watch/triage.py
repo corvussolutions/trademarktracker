@@ -172,13 +172,13 @@ def apply_overrides(res: TriageResult, hit: dict[str, Any], prefilter_info: dict
                 res.tier = new
                 res.overrides.append("corvus_podcast_floor")
 
-    # Opposition window (spec 4.6), only for filings published in this run's files (event_type 'published'):
-    # at least watch; escalate when a word or sound-alike match is in a primary class. A design-code-only
-    # match gets the watch floor, so the model's own similarity call decides whether it escalates.
-    if hit["source"] == "uspto" and hit.get("event_type") == "published":
-        word_primary = any(m["scope"] == "primary" and not str(m.get("reason", "")).startswith("design:")
-                           for m in matches)
-        floor = "escalate" if word_primary else "watch"
+    # Opposition window (spec 4.6), only for filings published in this run's files (event_type 'published')
+    # and only for word or sound-alike matches: at least watch, escalate in a primary class. A design-code-only
+    # match gets no floor; the model's similarity call decides (in Dec 2026 the floor put 19 unrelated design
+    # marks on the watch list in one run).
+    word = [m for m in matches if not str(m.get("reason", "")).startswith("design:")]
+    if hit["source"] == "uspto" and hit.get("event_type") == "published" and word:
+        floor = "escalate" if any(m["scope"] == "primary" for m in word) else "watch"
         new = _bump(res.tier, floor)
         if new != res.tier:
             res.tier = new
