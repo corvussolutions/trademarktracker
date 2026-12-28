@@ -26,7 +26,7 @@ common-law use. Get Sprout's clearance search on the finalist before adopting or
 | Name | Watch | Main uses in our space |
 |---|---|---|
 | Profectus | 30 | profectus.ai, a no-code AI trading-bot builder (launched 2025); profectus.com, business software for print shops; Profectus Ed, K-12 grading software |
-| Ingwaz | 9 (22 clear) | Ingwaz AB (Stockholm, IoT security software, EU-funded); otherwise rune/divination pages. One DBpedia result links the rune to the insignia of the Nordic Resistance Movement: check extremist associations before adopting. |
+| Ingwaz | 9 (22 clear) | Ingwaz AB (Stockholm, IoT security software, EU-funded); otherwise rune/divination pages. A DBpedia result linked a rune to the Nordic Resistance Movement's insignia, but that group uses the Tyr (Tiwaz) rune, not Ingwaz (see the rune check below). |
 | Auctus | 35 | Many AI and IT firms (auctus.dev, auctus.io, Auctus OS, an "Auctus" AI productivity app on Google Play) |
 | Incrementum | 25 | incrementum.ai, incrementum.work (AI shopping assistant), others |
 | Berkano | 19 | Not reviewed in detail |
@@ -35,11 +35,26 @@ common-law use. Get Sprout's clearance search on the finalist before adopting or
 
 ## Read (2026-12-28)
 
-1. **Ingwaz:** strongest. Clean at USPTO, and the only business use found is in a different market. Open item:
-   the rune-symbol check.
+1. **Ingwaz:** strongest. Clean at USPTO, the only business use found is in a different market, and the
+   rune check found no extremist association.
 2. **Profectus:** usable but less clean. No software filing at USPTO, but there's a live Class 042
    biosciences registration and unregistered AI software use (profectus.ai).
 3. Vǫxtr and Berkano: clean at USPTO. Vǫxtr's spelling is hard to type.
 4. Auctus and Gróa: ruled out by direct filings. Incrementum: crowded in 035 and on the web.
 
 Next step: Sprout clearance search on Ingwaz, with Profectus as the backup.
+
+## Rune check: Ingwaz and Berkano (2026-12-28)
+
+Neither rune is a listed hate symbol.
+- **ADL Hate Symbols database:** it has entries for the Tyr, Othala and Jera runes (and the Life rune and
+  Wolfsangel). None exists for Ingwaz/Inguz/Ing or Berkano/Berkana: every likely entry address returned 404,
+  while the Tyr, Othala and Jera pages loaded. ADL's Tyr, Othala, Jera and "racist runic writing" pages don't
+  mention either rune.
+- **Nordic Resistance Movement:** uses the Tyr (Tiwaz) rune, not Ingwaz. The DBpedia snippet the tracker
+  flagged was misleading.
+- **Wikipedia (Ingwaz/Yngvi and Berkanan):** describes no modern extremist or political use of either rune.
+- Residual risk: like any Norse rune name, either could be used in runic spellings by extremists (ADL's
+  "racist runic writing" entry), and Ingwaz/Ing is used in modern heathenry, which some white-nationalist
+  "folkish" groups also claim. Neither rune is a known identifier, but if a design uses the rune shape,
+  have it checked with that in mind.
