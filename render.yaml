@@ -32,7 +32,7 @@ services:
       - key: SEARCH_API_KEY
         sync: false
       - key: SEARCH_MAX_QUERIES
-        value: "60"
+        value: "75"
       - key: ANTHROPIC_API_KEY
         sync: false
       - key: TRIAGE_MODEL

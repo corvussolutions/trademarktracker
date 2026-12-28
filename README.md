@@ -17,7 +17,7 @@ Registered rights are seeded from the USPTO certificates in this folder (`988954
    and pre-filters deterministically: owner exclusion, watch terms, fuzzy CORVUS, the logo's design codes
    (03.15.25 crows/ravens, or 27.03.03 animals forming letters together with a 03.15 bird code; from its TSDR record),
    then class scope. Published-for-opposition hits get `action_deadline = publication + 30 days`.
-4. **Web + social search** (phase 2): 53 Brave queries (budget `SEARCH_MAX_QUERIES` = 60), dedupe by
+4. **Web + social search** (phase 2): 67 Brave queries (budget `SEARCH_MAX_QUERIES` = 75), dedupe by
    canonical URL, drop our own sites, mark seeded known/noise parties.
 5. **Triage** (spec 7): each new hit or status change (up to `TRIAGE_MAX_PER_RUN`, 200; live events before
    baseline backlog, and the summary says how many are left) goes to Claude (`TRIAGE_MODEL`) for a structured
@@ -28,6 +28,11 @@ Registered rights are seeded from the USPTO certificates in this folder (`988954
 6. **Deliver** (spec 9): `tm_watch.runs` rows per component, a `muninn_observability_signals` row
    (`tm_watch_weekly`), an optional Context DB scope version, and one report email every run (escalations
    first; otherwise "nothing needs action" or "run had problems"). A crash sends "run FAILED".
+
+**Muninn rename candidates** (`seed.RENAME_CANDIDATES`: Profectus, Incrementum, Auctus, Vǫxtr, Gróa, Ingwaz,
+Berkano) are watched like Muninn in the USPTO feed, plus two web queries each ("<name>" AI / software). They are
+not in use, so a hit on a candidate alone is capped at watch and never makes an attorney email; the weekly email
+lists them under "Rename candidates". To add or drop a name, edit that list.
 
 The first OK run for each source (dry or live) is the **baseline**: everything is recorded and triaged, nothing is
 emailed. Later events on those hits (for example, a status change) do email.

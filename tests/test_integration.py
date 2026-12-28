@@ -104,7 +104,8 @@ def test_seed_idempotent(env):
         db.migrate(conn); db.seed_all(conn)
     assert q("SELECT (SELECT COUNT(*) FROM tm_watch.marks) m, (SELECT COUNT(*) FROM tm_watch.watch_terms) t, "
              "(SELECT COUNT(*) FROM tm_watch.seed_entities) e")[0] == counts1
-    assert counts1["m"] == 5
+    from tm_watch import seed
+    assert counts1["m"] == 5 + len(seed.RENAME_CANDIDATES)
 
 
 def test_weekly_baseline_then_live(env):

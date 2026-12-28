@@ -176,6 +176,19 @@ def record_alert(cur, hit_id: int | None, run_id: int, subject: str) -> None:
     cur.execute("INSERT INTO tm_watch.alerts (hit_id, run_id, subject) VALUES (%s, %s, %s)", (hit_id, run_id, subject))
 
 
+def candidate_hits_for_run(cur, run_id: int, keys: list[str]) -> list[dict]:
+    """Hits triaged watch or escalate in this triage run that touch a rename candidate, for the email."""
+    cur.execute(
+        """SELECT h.id, h.source, h.mark_text, h.owner, h.url, h.classes, h.matched_marks,
+                  t.tier, t.affected_marks, t.reason
+           FROM tm_watch.triage t JOIN tm_watch.hits h ON h.id = t.hit_id
+           WHERE t.run_id = %s AND t.tier IN ('watch', 'escalate')
+             AND (h.matched_marks && %s::text[] OR t.affected_marks && %s::text[])
+           ORDER BY h.source DESC, h.id""",
+        (run_id, keys, keys))
+    return [dict(r) for r in cur.fetchall()]
+
+
 def tier_counts_for_run(cur, run_ids: list[int]) -> dict[str, int]:
     cur.execute("SELECT tier, COUNT(*) AS n FROM tm_watch.triage WHERE run_id = ANY(%s) GROUP BY tier", (run_ids,))
     return {r["tier"]: r["n"] for r in cur.fetchall()}

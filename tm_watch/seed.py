@@ -78,6 +78,41 @@ MARKS = [
     },
 ]
 
+# Possible replacement names for Muninn (Dec 2026), watched so we learn early if one is taken. Not in use, so a
+# hit is never an attorney escalation: triage caps candidate-only hits at watch, and the weekly email lists them
+# in their own section. (name, terms, meaning, note)
+RENAME_CANDIDATES = [
+    ("Profectus", ["PROFECTUS"], "Latin: progress or advancement", "lead choice"),
+    ("Incrementum", ["INCREMENTUM"], "Latin: growth or increase", None),
+    ("Auctus", ["AUCTUS"], "Latin: growth or enlargement", None),
+    ("Vǫxtr", ["VOXTR"], "Old Norse: growth", None),
+    ("Gróa", ["GROA"], "Old Norse: to grow, also to heal", None),
+    ("Ingwaz", ["INGWAZ"], "Elder Futhark rune linked to Ing (Freyr): a seed or stored potential", "runner-up"),
+    ("Berkano", ["BERKANO"], "Elder Futhark rune: birch, new beginnings", None),
+]
+
+
+def _candidate_key(name: str) -> str:
+    import unicodedata
+    return "alt_" + "".join(c for c in unicodedata.normalize("NFKD", name.lower()) if c.isascii() and c.isalnum())
+
+
+for _name, _terms, _meaning, _note in RENAME_CANDIDATES:
+    MARKS.append({
+        "key": _candidate_key(_name), "display_name": f"{_name} (Muninn rename candidate" + (f", {_note})" if _note else ")"),
+        "type": "unregistered", "status": "candidate",
+        "reg_no": None, "serial_no": None, "registered_on": None, "filed_on": None, "first_use_on": None,
+        "classes": [], "goods_services_registered": None, "design_description": None,
+        "watch_scope_text": f"Not in use. {_meaning}. Possible new name for the Muninn AI chief of staff SaaS; a filing "
+                            f"or use for software, AI or productivity tools (009/035/042) would make it harder to adopt.",
+        "classes_primary": list(BUSINESS_PRIMARY), "classes_related": ["041", "038", "045"],
+        "terms": _terms,
+        # Two targeted queries each; the bare word alone returns dictionary and mythology pages.
+        "web_queries": [f'"{_terms[0].title()}" AI', f'"{_terms[0].title()}" software'],
+    })
+
+CANDIDATE_KEYS = {m["key"] for m in MARKS if m["status"] == "candidate"}
+
 # Business-nature class weights (spec 2c). Used in the triage prompt.
 CLASS_NOTES = {
     "041": "Education, coaching, podcasts (registered class)",

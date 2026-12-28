@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import re
+import unicodedata
 from dataclasses import dataclass, field
 from typing import Any, Iterable
 from urllib.parse import urlsplit
@@ -25,7 +26,9 @@ def normalize(text: str | None) -> str:
     """Uppercase, strip punctuation, collapse whitespace, drop a leading THE."""
     if not text:
         return ""
-    t = text.upper().replace("&", " AND ").replace("'", "")
+    # Fold accents first (Gróa -> GROA, Vǫxtr -> VOXTR) so they are not stripped as punctuation.
+    t = "".join(c for c in unicodedata.normalize("NFKD", text) if not unicodedata.combining(c))
+    t = t.upper().replace("&", " AND ").replace("'", "")
     t = _WS.sub(" ", _PUNCT.sub(" ", t)).strip()
     if t.startswith("THE "):
         t = t[4:]

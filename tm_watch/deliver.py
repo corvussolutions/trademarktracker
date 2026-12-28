@@ -184,8 +184,8 @@ def format_escalation_email(items: list[dict], registration_changes: list[dict],
 
 
 def format_weekly_report(summaries: list[str], items: list[dict], registration_changes: list[dict],
-                         marks: dict[str, dict], reminders: list[str], new_watch: int, problems: list[str]
-                         ) -> tuple[str, str, str]:
+                         marks: dict[str, dict], reminders: list[str], new_watch: int, problems: list[str],
+                         candidates: list[dict] | None = None) -> tuple[str, str, str]:
     """The one email every run sends: escalations first (if any), then problems, then the run summary.
     Returns (subject, text, html)."""
     if items or registration_changes:
@@ -206,6 +206,10 @@ def format_weekly_report(summaries: list[str], items: list[dict], registration_c
     if problems:
         txt += ["", "PROBLEMS"] + [f"- {p}" for p in problems]
         htm.append("<h3>Problems</h3><ul>" + "".join(f"<li>{html.escape(p)}</li>" for p in problems) + "</ul>")
+    if candidates:
+        t, h = format_candidates(candidates, marks)
+        txt += ["", t]
+        htm.append(h)
     run = list(summaries)
     if new_watch:
         run.append(f"{new_watch} new watch item(s): recorded for the monthly review, no action needed.")
@@ -218,6 +222,35 @@ def format_weekly_report(summaries: list[str], items: list[dict], registration_c
     txt += ["", foot]
     htm.append(f"<p style='color:#666'>{html.escape(foot)}</p>")
     return subject, "\n".join(txt), "\n".join(htm)
+
+
+CANDIDATE_LIST_MAX = 30
+
+
+def format_candidates(hits: list[dict], marks: dict[str, dict]) -> tuple[str, str]:
+    """Rename candidates section: who else uses or filed each possible Muninn replacement name."""
+    def names(h: dict) -> str:
+        keys = [k for k in dict.fromkeys(list(h.get("matched_marks") or []) + list(h.get("affected_marks") or []))
+                if marks.get(k, {}).get("status") == "candidate"]
+        return ", ".join(marks[k]["display_name"].split(" (")[0] for k in keys) or "?"
+
+    head = (f"RENAME CANDIDATES: {len(hits)} new use(s) or filing(s) of a possible Muninn replacement name "
+            "(not attorney items; they help choose a name)")
+    shown = hits[:CANDIDATE_LIST_MAX]
+    txt, lis = [head], []
+    for h in shown:
+        where = "USPTO filing" + (f", classes {', '.join(h['classes'])}" if h.get("classes") else "") \
+            if h["source"] == "uspto" else "Web"
+        txt.append(f"- [{names(h)}] {h.get('mark_text') or ''} ({where}). {h.get('reason') or ''} {h.get('url') or ''}")
+        link = (f" <a href='{html.escape(h['url'], quote=True)}'>link</a>"
+                if str(h.get("url") or "").startswith(("https://", "http://")) else "")
+        lis.append(f"<li><b>{html.escape(names(h))}</b>: {html.escape(h.get('mark_text') or '')} "
+                   f"({html.escape(where)}). {html.escape(h.get('reason') or '')}{link}</li>")
+    if len(hits) > len(shown):
+        more = f"...and {len(hits) - len(shown)} more (python -m tm_watch brief)."
+        txt.append(more)
+        lis.append(f"<li>{html.escape(more)}</li>")
+    return "\n".join(txt), f"<h3>Rename candidates</h3><p>{html.escape(head.split(': ', 1)[1])}</p><ul>{''.join(lis)}</ul>"
 
 
 def send_email(token_json: str, to: str, subject: str, text: str, html_body: str) -> None:

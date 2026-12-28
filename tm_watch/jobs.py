@@ -14,7 +14,7 @@ from dataclasses import asdict, dataclass, field
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
-from . import db, deliver, registrations, store, uspto, web
+from . import db, deliver, registrations, seed, store, uspto, web
 from .config import Config
 from .prefilter import evaluate_uspto, evaluate_web, match_entity, match_own_web
 from .triage import Triager
@@ -351,6 +351,7 @@ def _weekly(components: tuple[str, ...]) -> int:
         reminders = reg.extra.get("reminders", []) if reg else []
         with conn.cursor() as cur:
             esc = store.unalerted_escalations(cur)
+            candidates = store.candidate_hits_for_run(cur, triage_run, sorted(seed.CANDIDATE_KEYS))
             cur.execute("SELECT id FROM tm_watch.runs WHERE baseline")
             baseline_runs = {r["id"] for r in cur.fetchall()}
         to_send = [h for h in esc if h["last_event_run"] not in baseline_runs]
@@ -367,7 +368,7 @@ def _weekly(components: tuple[str, ...]) -> int:
             esc_note += f", {len(suppressed)} baseline escalation(s) recorded, not listed"
         subject, text, html_body = deliver.format_weekly_report(
             [r.summary for r in results] + [tsum], to_send, reg_changes, watch["marks"], reminders,
-            tiers.get("watch", 0), problems)
+            tiers.get("watch", 0), problems, candidates)
         if cfg.dry_run:
             log.info("DRY_RUN: would email %s, subject %r\n%s", cfg.alert_email_to, subject, text)
             email_note = f"DRY_RUN: would email ({esc_note})"

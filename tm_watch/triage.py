@@ -24,7 +24,7 @@ SCHEMA = {
         "mark_similarity": {"type": "string", "enum": list(LEVELS)},
         "services_relatedness": {"type": "string", "enum": list(LEVELS)},
         "affected_marks": {"type": "array", "items": {"type": "string",
-                           "enum": ["corvus", "corvus_effect", "corvus_logo", "corvus_roost", "muninn"]}},
+                           "enum": [m["key"] for m in seed.MARKS]}},
         "scope_touched": {"type": "string", "enum": ["registered", "adjacent", "business", "unregistered", "none"]},
         "reason": {"type": "string"},
         "confidence": {"type": "number"},
@@ -47,6 +47,8 @@ def _marks_block(marks: dict[str, dict]) -> str:
                 + (f" Design: {m['design_description']}" if m.get("design_description") else "")
                 + f" Adjacent watch scope: {m['watch_scope_text']}"
             )
+        elif m["status"] == "candidate":
+            lines.append(f"- {m['key']}: \"{m['display_name']}\" RENAME CANDIDATE, NOT IN USE. {m['watch_scope_text']}")
         else:
             lines.append(f"- {m['key']}: \"{m['display_name']}\" UNREGISTERED. {m['watch_scope_text']}")
     return "\n".join(lines)
@@ -76,10 +78,13 @@ Tiers:
 - watch: one factor high and the other medium; or a new use in an adjacent class.
 - clear: unrelated industry, or only a shared dictionary word (corvus is the Latin genus for crows/ravens;
   Muninn and Huginn are Norse mythology names, used widely in games and fiction).
+- Rename candidates (alt_* keys) are names we might adopt instead of Muninn; we do not use them. A hit on one
+  answers "is this name taken in our space?": watch if it is filed or used for software, AI, SaaS or
+  productivity tools, clear if the use is unrelated or only the dictionary, mythology or rune meaning.
 
 scope_touched: "registered" if the hit overlaps our registered Class 41 services; "adjacent" if it touches the
 wider watch scope (41/44/45 coaching, wellness, personal growth); "business" if it touches 042/009/035
-(what the business does now but is not registered); "unregistered" if it only concerns Muninn; "none" otherwise.
+(what the business does now but is not registered); "unregistered" if it only concerns Muninn or a rename candidate; "none" otherwise.
 
 affected_marks: which of our mark keys it could conflict with (empty if clear and unrelated).
 reason: one or two plain-English sentences an attorney can scan. confidence: 0.0 to 1.0.
@@ -192,6 +197,13 @@ def apply_overrides(res: TriageResult, hit: dict[str, Any], prefilter_info: dict
         res.overrides.append("muninn_primary_class")
         if "muninn" not in res.affected_marks:
             res.affected_marks.append("muninn")
+
+    # A hit that only touches rename candidates is information for choosing a name, not something for the
+    # attorney: at most watch. The weekly email lists these separately.
+    keys = {m["mark_key"] for m in matches} | set(res.affected_marks)
+    if keys and keys <= seed.CANDIDATE_KEYS and res.tier == "escalate":
+        res.tier = "watch"
+        res.overrides.append("candidate_cap")
     return res
 
 

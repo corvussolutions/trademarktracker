@@ -67,6 +67,7 @@ def build_queries(marks: dict[str, dict]) -> list[tuple[str | None, str]]:
     """(mark_key, query) pairs mirroring the knockout report sections. Logo has no text query."""
     out: list[tuple[str | None, str]] = []
     web_terms = {m["key"]: m["web_term"] for m in seed.MARKS if m.get("web_term")}
+    extra = {m["key"]: m["web_queries"] for m in seed.MARKS if m.get("web_queries")}
     for key in marks:
         term = web_terms.get(key)
         if not term:
@@ -75,6 +76,8 @@ def build_queries(marks: dict[str, dict]) -> list[tuple[str | None, str]]:
         out += [(key, f'"{term}" {w}') for w in CONTEXT_WORDS]
         out += [(key, f'"{term}" site:{s}') for s in SOCIAL_SITES]
     out += [(None, q) for q in seed.EXTRA_WEB_QUERIES]
+    # Rename-candidate queries go last, so a tight SEARCH_MAX_QUERIES cuts them before the registered marks.
+    out += [(key, q) for key in marks for q in extra.get(key, [])]
     return out
 
 

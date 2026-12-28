@@ -113,8 +113,10 @@ def test_canonical_url():
 
 
 def test_query_budget():
+    from tm_watch.config import Config
     qs = web.build_queries(MARKS)
-    assert len(qs) <= 60
+    assert len(qs) <= Config().search_max_queries
+    assert qs[-1] == ("alt_berkano", '"Berkano" software')          # candidate queries come last
     assert ("corvus_effect", '"Corvus Effect" podcast') in qs
     assert not any(k == "corvus_logo" for k, _ in qs)
 
@@ -311,3 +313,34 @@ def test_own_podcast_listings_matched_by_host_and_path_only():
     assert not match_own_web(ents, "The Corvus Effect podcast", "Hosted by Scott Raven",
                              "https://podcasts.example/corvus-effect")
     assert not match_own_web(ents, "Corvus Effect by @corvusbizops", "", "https://podcasts.example/x")
+
+
+# --- Muninn rename candidates ---------------------------------------------------------------------------
+
+def test_candidates_seeded_and_accents_folded():
+    keys = {"alt_profectus", "alt_incrementum", "alt_auctus", "alt_voxtr", "alt_groa", "alt_ingwaz", "alt_berkano"}
+    assert keys == seed.CANDIDATE_KEYS
+    assert normalize("Vǫxtr") == "VOXTR" and normalize("Gróa") == "GROA"
+    fr = evaluate_web("Gróa: AI healing assistant", "", MARKS)
+    assert fr.keep and fr.mark_keys == ["alt_groa"]
+
+
+def test_candidate_only_hit_capped_at_watch():
+    hit = {"source": "uspto", "mark_text": "PROFECTUS", "event_type": "published"}
+    info = {"matches": [{"mark_key": "alt_profectus", "reason": "term:PROFECTUS", "scope": "primary", "classes": []}],
+            "best_scope": "primary"}
+    r = apply_overrides(_tr("clear"), hit, info)          # opposition floor would escalate; the cap holds it
+    assert r.tier == "watch" and "candidate_cap" in r.overrides
+    mixed = {"matches": info["matches"] + [{"mark_key": "muninn", "reason": "term:MUNINN", "scope": "primary",
+                                            "classes": []}], "best_scope": "primary"}
+    assert apply_overrides(_tr("clear"), dict(hit, mark_text="PROFECTUS MUNINN"), mixed).tier == "escalate"
+
+
+def test_candidates_email_section():
+    from tm_watch import deliver
+    hits = [{"source": "web", "mark_text": "Profectus AI", "url": "https://profectus.example/", "classes": [],
+             "matched_marks": ["alt_profectus"], "affected_marks": [], "tier": "watch", "reason": "AI planner."}]
+    subject, text, htm = deliver.format_weekly_report([], [], [], MARKS, [], 1, [], hits)
+    assert subject == deliver.SUBJECT_ALL_CLEAR                 # candidates never make it an attorney email
+    assert "RENAME CANDIDATES" in text and "[Profectus] Profectus AI" in text
+    assert "<h3>Rename candidates</h3>" in htm

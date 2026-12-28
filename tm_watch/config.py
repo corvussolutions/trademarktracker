@@ -36,7 +36,7 @@ class Config:
 
     search_provider: str = field(default_factory=lambda: os.getenv("SEARCH_PROVIDER", "brave"))
     search_api_key: str = field(default_factory=lambda: os.getenv("SEARCH_API_KEY", ""))
-    search_max_queries: int = field(default_factory=lambda: _int("SEARCH_MAX_QUERIES", 60))
+    search_max_queries: int = field(default_factory=lambda: _int("SEARCH_MAX_QUERIES", 75))
     search_results_per_query: int = field(default_factory=lambda: _int("SEARCH_RESULTS_PER_QUERY", 20))
 
     anthropic_api_key: str = field(default_factory=lambda: os.getenv("ANTHROPIC_API_KEY", ""))
