@@ -342,5 +342,13 @@ def test_candidates_email_section():
              "matched_marks": ["alt_profectus"], "affected_marks": [], "tier": "watch", "reason": "AI planner."}]
     subject, text, htm = deliver.format_weekly_report([], [], [], MARKS, [], 1, [], hits)
     assert subject == deliver.SUBJECT_ALL_CLEAR                 # candidates never make it an attorney email
-    assert "RENAME CANDIDATES" in text and "[Profectus] Profectus AI" in text
+    assert "RENAME CANDIDATES" in text and '[Profectus] "Profectus AI"' in text
+    bad = dict(hits[0], mark_text='x" <script>', url="javascript:alert(1)")
+    _, text, htm = deliver.format_weekly_report([], [], [], MARKS, [], 1, [], [bad])
+    assert "javascript:" not in text + htm and "<script>" not in htm
     assert "<h3>Rename candidates</h3>" in htm
+
+
+def test_trademark_symbols_do_not_hide_a_match():
+    assert normalize("Corvus Effect™") == "CORVUS EFFECT" and normalize("Muninn℠") == "MUNINN"
+    assert evaluate_web("Muninn™ AI", "", MARKS).keep

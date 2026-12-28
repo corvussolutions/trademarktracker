@@ -27,7 +27,8 @@ def normalize(text: str | None) -> str:
     if not text:
         return ""
     # Fold accents first (Gróa -> GROA, Vǫxtr -> VOXTR) so they are not stripped as punctuation.
-    t = "".join(c for c in unicodedata.normalize("NFKD", text) if not unicodedata.combining(c))
+    # NFD, not NFKD: compatibility folding turns ™/℠ into letters (CORVUS™ -> CORVUSTM) and would hide a match.
+    t = "".join(c for c in unicodedata.normalize("NFD", text) if not unicodedata.combining(c))
     t = t.upper().replace("&", " AND ").replace("'", "")
     t = _WS.sub(" ", _PUNCT.sub(" ", t)).strip()
     if t.startswith("THE "):

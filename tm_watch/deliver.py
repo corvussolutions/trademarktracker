@@ -241,11 +241,12 @@ def format_candidates(hits: list[dict], marks: dict[str, dict]) -> tuple[str, st
     for h in shown:
         where = "USPTO filing" + (f", classes {', '.join(h['classes'])}" if h.get("classes") else "") \
             if h["source"] == "uspto" else "Web"
-        txt.append(f"- [{names(h)}] {h.get('mark_text') or ''} ({where}). {h.get('reason') or ''} {h.get('url') or ''}")
-        link = (f" <a href='{html.escape(h['url'], quote=True)}'>link</a>"
-                if str(h.get("url") or "").startswith(("https://", "http://")) else "")
-        lis.append(f"<li><b>{html.escape(names(h))}</b>: {html.escape(h.get('mark_text') or '')} "
-                   f"({html.escape(where)}). {html.escape(h.get('reason') or '')}{link}</li>")
+        # Third-party text is cleaned and quoted, and the URL goes through safe_url, as in the escalation section.
+        mark, reason, url = quoted(h.get("mark_text"), 120), quoted(h.get("reason"), 300), safe_url(h.get("url"))
+        txt.append(f"- [{names(h)}] {mark} ({where}). Note {reason}." + (f" Link <{url}>" if url else ""))
+        link = f" <a href='{html.escape(url, quote=True)}'>{html.escape(url)}</a>" if url else ""
+        lis.append(f"<li><b>{html.escape(names(h))}</b>: {html.escape(mark)} "
+                   f"({html.escape(where)}). Note {html.escape(reason)}.{link}</li>")
     if len(hits) > len(shown):
         more = f"...and {len(hits) - len(shown)} more (python -m tm_watch brief)."
         txt.append(more)
