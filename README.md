@@ -44,7 +44,8 @@ emailed. Later events on those hits (for example, a status change) do email.
    verify-full TLS against `certs/render_postgres_roots.pem`, matching the other Corvus services), `USPTO_ODP_API_KEY` (and `USPTO_TSDR_API_KEY` if TSDR
    needs its own key), `SEARCH_API_KEY` (Brave), `ANTHROPIC_API_KEY`, `TOKEN_JSON` (Muninn's Gmail
    token, which needs the `gmail.send` scope). The `corvus_db` env group supplies `CORVUS_CONTEXT_DB_URL`.
-3. Leave `DRY_RUN=true` and trigger the job by hand ("Trigger Run"). In the log, check the summary
+3. `render.yaml` now sets `DRY_RUN=false` (a Blueprint sync resets the dashboard value to the file's). For a
+   fresh deploy, set it to `true` in the file first, then trigger the job by hand ("Trigger Run"). In the log, check the summary
    lines, the `peak RSS` line per USPTO file (size the instance from it), and the
    `DRY_RUN: would email` block.
 4. Set `DRY_RUN=false`. A dry run that finishes OK already counts as the baseline (its hits and processed

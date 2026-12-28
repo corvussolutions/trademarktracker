@@ -44,5 +44,5 @@ services:
       # Gmail API authorized-user token (JSON or base64 JSON) with gmail.send; reuse Muninn's.
       - key: TOKEN_JSON
         sync: false
-      - key: DRY_RUN            # set "false" after the first dry run has been reviewed
-        value: "true"
+      - key: DRY_RUN            # live since 2026-11-30. A Blueprint sync resets this to the value here, so keep it "false".
+        value: "false"

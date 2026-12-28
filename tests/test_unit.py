@@ -342,7 +342,11 @@ def test_candidates_email_section():
              "matched_marks": ["alt_profectus"], "affected_marks": [], "tier": "watch", "reason": "AI planner."}]
     subject, text, htm = deliver.format_weekly_report([], [], [], MARKS, [], 1, [], hits)
     assert subject == deliver.SUBJECT_ALL_CLEAR                 # candidates never make it an attorney email
-    assert "RENAME CANDIDATES" in text and '[Profectus] "Profectus AI"' in text
+    assert "RENAME CANDIDATES" in text and 'PROFECTUS (LEAD CHOICE) (1)\n- "Profectus AI"' in text
+    assert "Per name: Profectus (lead choice): 1; Incrementum: 0" in text
+    many = [dict(hits[0], mark_text=f"Auctus {i}", matched_marks=["alt_auctus"]) for i in range(8)] + hits
+    _, text, _ = deliver.format_weekly_report([], [], [], MARKS, [], 9, [], many)
+    assert "...and 3 more" in text and '"Profectus AI"' in text      # a crowded name does not crowd out the lead
     bad = dict(hits[0], mark_text='x" <script>', url="javascript:alert(1)")
     _, text, htm = deliver.format_weekly_report([], [], [], MARKS, [], 1, [], [bad])
     assert "javascript:" not in text + htm and "<script>" not in htm

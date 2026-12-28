@@ -22,6 +22,7 @@ from typing import Any
 
 import psycopg2
 
+from . import seed
 from .safety import quoted, safe_url
 from .uspto import TSDR_LINK
 
@@ -224,34 +225,48 @@ def format_weekly_report(summaries: list[str], items: list[dict], registration_c
     return subject, "\n".join(txt), "\n".join(htm)
 
 
-CANDIDATE_LIST_MAX = 30
+CANDIDATE_PER_NAME = 5     # hits listed per candidate; the rest are counted
 
 
 def format_candidates(hits: list[dict], marks: dict[str, dict]) -> tuple[str, str]:
-    """Rename candidates section: who else uses or filed each possible Muninn replacement name."""
-    def names(h: dict) -> str:
-        keys = [k for k in dict.fromkeys(list(h.get("matched_marks") or []) + list(h.get("affected_marks") or []))
-                if marks.get(k, {}).get("status") == "candidate"]
-        return ", ".join(marks[k]["display_name"].split(" (")[0] for k in keys) or "?"
+    """Rename candidates section: who else uses or filed each possible Muninn replacement name, grouped by name
+    (seed order) with a count per name, so one crowded name cannot push the others out of the email."""
+    order = [k for k, m in marks.items() if m.get("status") == "candidate"]
+    order.sort(key=lambda k: next((i for i, m in enumerate(seed.MARKS) if m["key"] == k), 99))
+    groups: dict[str, list[dict]] = {k: [] for k in order}
+    for h in hits:
+        keys = dict.fromkeys(list(h.get("matched_marks") or []) + list(h.get("affected_marks") or []))
+        for k in keys:
+            if k in groups:
+                groups[k].append(h)
+
+    def label(k: str) -> str:
+        return marks[k]["display_name"].replace(" (Muninn rename candidate", " (").replace(" ()", "").replace("(, ", "(")
 
     head = (f"RENAME CANDIDATES: {len(hits)} new use(s) or filing(s) of a possible Muninn replacement name "
             "(not attorney items; they help choose a name)")
-    shown = hits[:CANDIDATE_LIST_MAX]
-    txt, lis = [head], []
-    for h in shown:
-        where = "USPTO filing" + (f", classes {', '.join(h['classes'])}" if h.get("classes") else "") \
-            if h["source"] == "uspto" else "Web"
-        # Third-party text is cleaned and quoted, and the URL goes through safe_url, as in the escalation section.
-        mark, reason, url = quoted(h.get("mark_text"), 120), quoted(h.get("reason"), 300), safe_url(h.get("url"))
-        txt.append(f"- [{names(h)}] {mark} ({where}). Note {reason}." + (f" Link <{url}>" if url else ""))
-        link = f" <a href='{html.escape(url, quote=True)}'>{html.escape(url)}</a>" if url else ""
-        lis.append(f"<li><b>{html.escape(names(h))}</b>: {html.escape(mark)} "
-                   f"({html.escape(where)}). Note {html.escape(reason)}.{link}</li>")
-    if len(hits) > len(shown):
-        more = f"...and {len(hits) - len(shown)} more (python -m tm_watch brief)."
-        txt.append(more)
-        lis.append(f"<li>{html.escape(more)}</li>")
-    return "\n".join(txt), f"<h3>Rename candidates</h3><p>{html.escape(head.split(': ', 1)[1])}</p><ul>{''.join(lis)}</ul>"
+    counts = "; ".join(f"{label(k)}: {len(v)}" for k, v in groups.items())
+    txt, htm = [head, f"Per name: {counts}"], [f"<h3>Rename candidates</h3><p>{html.escape(head.split(': ', 1)[1])}</p>",
+                                                f"<p>Per name: {html.escape(counts)}</p>"]
+    for k, group in groups.items():
+        if not group:
+            continue
+        txt += ["", f"{label(k).upper()} ({len(group)})"]
+        lis = []
+        for h in group[:CANDIDATE_PER_NAME]:
+            where = "USPTO filing" + (f", classes {', '.join(h['classes'])}" if h.get("classes") else "") \
+                if h["source"] == "uspto" else "Web"
+            # Third-party text is cleaned and quoted, and the URL goes through safe_url, as in the escalation section.
+            mark, reason, url = quoted(h.get("mark_text"), 120), quoted(h.get("reason"), 300), safe_url(h.get("url"))
+            txt.append(f"- {mark} ({where}). Note {reason}." + (f" Link <{url}>" if url else ""))
+            link = f" <a href='{html.escape(url, quote=True)}'>{html.escape(url)}</a>" if url else ""
+            lis.append(f"<li>{html.escape(mark)} ({html.escape(where)}). Note {html.escape(reason)}.{link}</li>")
+        if len(group) > CANDIDATE_PER_NAME:
+            more = f"...and {len(group) - CANDIDATE_PER_NAME} more (python -m tm_watch brief)."
+            txt.append(more)
+            lis.append(f"<li>{html.escape(more)}</li>")
+        htm.append(f"<h4>{html.escape(label(k))} ({len(group)})</h4><ul>{''.join(lis)}</ul>")
+    return "\n".join(txt), "".join(htm)
 
 
 def send_email(token_json: str, to: str, subject: str, text: str, html_body: str) -> None:
