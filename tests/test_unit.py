@@ -352,3 +352,5 @@ def test_candidates_email_section():
 def test_trademark_symbols_do_not_hide_a_match():
     assert normalize("Corvus Effect™") == "CORVUS EFFECT" and normalize("Muninn℠") == "MUNINN"
     assert evaluate_web("Muninn™ AI", "", MARKS).keep
+    assert normalize("Corvus® ©2026") == "CORVUS 2026"
+    assert normalize("ＣＯＲＶＵＳ") == "CORVUS" and normalize("𝐂𝐎𝐑𝐕𝐔𝐒") == "CORVUS"   # styled letters still match

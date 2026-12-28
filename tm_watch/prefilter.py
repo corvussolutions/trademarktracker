@@ -14,6 +14,7 @@ from . import seed
 
 _PUNCT = re.compile(r"[^A-Z0-9 ]+")
 _WS = re.compile(r"\s+")
+_TM_SYMBOLS = re.compile("[\u2122\u2120\u00ae\u00a9]")    # ™ ℠ ® ©
 FUZZY_ANCHOR = "CORVUS"
 FUZZY_RATIO = 0.85
 _ANCHOR_DM = {c for c in doublemetaphone(FUZZY_ANCHOR) if c}
@@ -27,8 +28,10 @@ def normalize(text: str | None) -> str:
     if not text:
         return ""
     # Fold accents first (Gróa -> GROA, Vǫxtr -> VOXTR) so they are not stripped as punctuation.
-    # NFD, not NFKD: compatibility folding turns ™/℠ into letters (CORVUS™ -> CORVUSTM) and would hide a match.
-    t = "".join(c for c in unicodedata.normalize("NFD", text) if not unicodedata.combining(c))
+    # Trademark symbols become spaces first: NFKD alone turns ™/℠ into letters (CORVUS™ -> CORVUSTM). NFKD then
+    # folds full-width and math-alphabet letters (ＣＯＲＶＵＳ, 𝐂𝐎𝐑𝐕𝐔𝐒) so a styled name still matches.
+    t = _TM_SYMBOLS.sub(" ", text)
+    t = "".join(c for c in unicodedata.normalize("NFKD", t) if not unicodedata.combining(c))
     t = t.upper().replace("&", " AND ").replace("'", "")
     t = _WS.sub(" ", _PUNCT.sub(" ", t)).strip()
     if t.startswith("THE "):
